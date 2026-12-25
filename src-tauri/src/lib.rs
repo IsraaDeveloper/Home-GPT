@@ -6,6 +6,7 @@ mod chat;
 mod commands;
 mod db;
 mod error;
+mod memory;
 mod providers;
 mod tools;
 mod vault;
@@ -88,6 +89,16 @@ pub fn run() {
             chat::commands::activity_list,
             chat::commands::activity_clear,
             chat::commands::activity_tools,
+            memory::commands::memories_list,
+            memory::commands::memory_save,
+            memory::commands::memory_delete,
+            memory::commands::memory_pin,
+            memory::commands::memory_search,
+            memory::commands::profile_get,
+            memory::commands::profile_set,
+            memory::commands::profile_versions,
+            memory::commands::profile_rollback,
+            chat::commands::feedback_evaluate,
         ])
         .run(tauri::generate_context!())
         .expect("gagal menjalankan HomeGPT");

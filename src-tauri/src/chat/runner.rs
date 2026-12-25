@@ -311,9 +311,16 @@ fn run_turn_inner(deps: &TurnDeps<'_>, session_id: &str, assistant_message_id: &
             provider_msgs.remove(0);
         }
     }
+    // Blok memori & profil pengguna (dari sesi sebelumnya). Memori yang diinjeksi ditandai dipakai.
+    let (memory_block, used_memory_ids) = db.with(|conn| crate::memory::prompt_block(conn))?;
+    if !used_memory_ids.is_empty() {
+        let _ = db.with(|conn| crate::memory::touch_memories(conn, &used_memory_ids));
+    }
+    let memory_section = format!("{}{}", memory_block, crate::memory::MEMORY_GUIDANCE);
+
     let system = match &compact_context {
-        Some(summary) => format!("{}\n\n{}", system_prompt(&work_dir), summary),
-        None => system_prompt(&work_dir),
+        Some(summary) => format!("{}\n{}{}", system_prompt(&work_dir), memory_section, summary),
+        None => format!("{}\n{}", system_prompt(&work_dir), memory_section),
     };
 
     // Meter konteks: blokir SEBELUM memanggil provider bila prompt + reserved output tidak muat.

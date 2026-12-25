@@ -275,6 +275,58 @@ pub fn specs() -> Vec<Value> {
                 "required": ["todos"]
             }
         }),
+        json!({
+            "name": "save_memory",
+            "description": "Simpan satu fakta/preferensi/koreksi/proyek tentang pengguna ke memori jangka panjang agar diingat di sesi lain. Simpan hanya hal stabil dan berguna lintas sesi; satu panggilan = satu hal singkat. Jangan menyimpan rahasia (kata sandi, API key) atau hal yang sudah ada.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "kind": {"type": "string", "enum": ["fact", "preference", "correction", "project"], "description": "fact = fakta stabil tentang pengguna; preference = selera/gaya yang disukai; correction = koreksi atas kesalahanmu yang perlu diingat; project = konteks proyek yang sedang dikerjakan."},
+                    "content": {"type": "string", "description": "Satu pernyataan singkat, jelas, dan mandiri (maksimal 600 karakter)."},
+                    "pinned": {"type": "boolean", "description": "Penting, selalu diingat. Default false."}
+                },
+                "required": ["kind", "content"]
+            }
+        }),
+        json!({
+            "name": "forget_memory",
+            "description": "Hapus memori jangka panjang yang salah, sudah usang, atau diminta pengguna untuk dilupakan. Bisa pakai 'id' (dari memory_search) atau 'content' (potongan isi memori; semua yang mengandung potongan itu dihapus).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string", "description": "ID memori (dari memory_search)."},
+                    "content": {"type": "string", "description": "Potongan teks memori yang ingin dihapus."}
+                }
+            }
+        }),
+        json!({
+            "name": "memory_search",
+            "description": "Cari memori jangka panjang yang tersimpan (di luar yang sudah ada di prompt) berdasarkan kata kunci.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Kata kunci pencarian."}
+                },
+                "required": ["query"]
+            }
+        }),
+        json!({
+            "name": "read_profile",
+            "description": "Baca dokumen profil pengguna saat ini (cara pengguna bekerja, preferensi jawaban, hal yang tidak disukai).",
+            "parameters": {"type": "object", "properties": {}}
+        }),
+        json!({
+            "name": "update_profile",
+            "description": "Ganti seluruh dokumen profil pengguna (ringkas, markdown, maksimal 4000 karakter) berdasarkan pola berulang yang benar-benar terlihat: gaya jawaban yang disukai, bahasa, panjang, format, kebiasaan kerja, hal yang selalu dikoreksi. SELALU baca profil dulu (read_profile) sebelum memperbarui; kirim ulang isi lengkap yang baru. Jangan menambah kesimpulan dari satu kejadian.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "body": {"type": "string", "description": "Isi lengkap profil yang baru (markdown)."},
+                    "reason": {"type": "string", "description": "Ringkasan singkat apa yang diubah dan buktinya, mis. 'Dari 5 feedback: pengguna selalu minta jawaban lebih ringkas'."}
+                },
+                "required": ["body", "reason"]
+            }
+        }),
     ]
 }
 
@@ -291,15 +343,26 @@ pub fn names() -> Vec<String> {
 const ALL_NAMES: &[&str] = &[
     "read_file", "write_file", "edit_file", "list_dir", "glob", "grep", "create_dir", "move_path",
     "delete_path", "file_info", "run_command", "start_process", "poll_process", "kill_process",
-    "fetch_url", "set_todos",
+    "fetch_url", "set_todos", "save_memory", "forget_memory", "memory_search", "read_profile", "update_profile",
 ];
 
-/// Tool yang mengubah filesystem/eksekusi â†’ dijalankan berurutan dan tercatat.
+/// Tool yang mengubah state (filesystem/eksekusi/memori) → dijalankan berurutan dan tercatat.
 #[allow(dead_code)]
 pub fn is_mutating(name: &str) -> bool {
     matches!(
         name,
-        "write_file" | "edit_file" | "create_dir" | "move_path" | "delete_path" | "run_command" | "start_process" | "kill_process" | "set_todos"
+        "write_file"
+            | "edit_file"
+            | "create_dir"
+            | "move_path"
+            | "delete_path"
+            | "run_command"
+            | "start_process"
+            | "kill_process"
+            | "set_todos"
+            | "save_memory"
+            | "forget_memory"
+            | "update_profile"
     )
 }
 
@@ -341,6 +404,11 @@ pub async fn execute(
         "kill_process" => crate::tools::shell::kill_process(ctx, args).await,
         "fetch_url" => crate::tools::web::fetch_url(ctx, args).await,
         "set_todos" => crate::tools::todos::set_todos(ctx, args, on_todos).await,
+        "save_memory" => crate::tools::memory_tools::save_memory(ctx, args).await,
+        "forget_memory" => crate::tools::memory_tools::forget_memory(ctx, args).await,
+        "memory_search" => crate::tools::memory_tools::memory_search(ctx, args).await,
+        "read_profile" => crate::tools::memory_tools::read_profile(ctx, args).await,
+        "update_profile" => crate::tools::memory_tools::update_profile(ctx, args).await,
         other => Err(ToolError::new("unknown_tool", format!("Tool '{other}' tidak dikenal."))),
     };
     match result {

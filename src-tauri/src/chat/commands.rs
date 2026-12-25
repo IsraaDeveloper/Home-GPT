@@ -90,8 +90,52 @@ pub async fn messages_list(db: State<'_, Db>, session_id: String) -> AppResult<V
 }
 
 #[tauri::command]
-pub async fn message_feedback(db: State<'_, Db>, message_id: String, value: i64) -> AppResult<()> {
-    db.with(|conn| store::set_feedback(conn, &message_id, value))
+pub async fn message_feedback(db: State<'_, Db>, message_id: String, value: i64, note: Option<String>) -> AppResult<()> {
+    let note = note.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
+    db.with(|conn| store::set_feedback_with_note(conn, &message_id, value, note.as_deref()))
+}
+
+#[derive(serde::Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct EvalAck {
+    pub profile_changed: bool,
+    pub memories_saved: usize,
+    pub profile_reason: Option<String>,
+    pub saved_memory_contents: Vec<String>,
+    pub feedback_count: usize,
+}
+
+/// Evaluasi pola dari umpan balik pengguna: model boleh memperbarui profil / menyimpan memori.
+/// Berjalan di thread terpisah (satu panggilan model non-stream); UI memanggil tanpa menunggu.
+#[tauri::command]
+pub async fn feedback_evaluate(
+    app: AppHandle,
+    http: State<'_, HttpState>,
+    session_id: Option<String>,
+) -> AppResult<EvalAck> {
+    let client = http.client()?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let appc = app.clone();
+    let sid = session_id.clone();
+    std::thread::spawn(move || {
+        let db_state = appc.state::<Db>();
+        let result = crate::memory::eval::run_feedback_eval(&db_state, &client, sid.as_deref());
+        let _ = tx.send(result);
+    });
+    let r = rx.recv().map_err(|_| AppError::new("internal", "Evaluasi umpan balik berhenti tanpa hasil."))??;
+    if r.profile_changed || r.memories_saved > 0 {
+        let _ = app.emit(
+            "memory:changed",
+            serde_json::json!({"profileChanged": r.profile_changed, "memoriesSaved": r.memories_saved, "reason": r.profile_reason}),
+        );
+    }
+    Ok(EvalAck {
+        profile_changed: r.profile_changed,
+        memories_saved: r.memories_saved,
+        profile_reason: r.profile_reason,
+        saved_memory_contents: r.saved_memory_contents,
+        feedback_count: r.feedback_count,
+    })
 }
 
 #[tauri::command]

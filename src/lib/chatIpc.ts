@@ -21,8 +21,10 @@ export const sessionDelete = (id: string) => call<void>("session_delete", { id }
 export const sessionSetModel = (id: string, modelId: string) => call<SessionDto>("session_set_model", { id, modelId });
 export const sessionTodos = (sessionId: string) => call<TodoItem[]>("session_todos", { sessionId });
 export const messagesList = (sessionId: string) => call<ChatMessageDto[]>("messages_list", { sessionId });
-export const messageFeedback = (messageId: string, value: number) =>
-  call<void>("message_feedback", { messageId, value });
+export const messageFeedback = (messageId: string, value: number, note?: string | null) =>
+  call<void>("message_feedback", { messageId, value, note: note ?? null });
+export const feedbackEvaluate = (sessionId?: string | null) =>
+  call<import("../lib/types").EvalAck>("feedback_evaluate", { sessionId: sessionId ?? null });
 export const chatSend = (input: SendInput) => call<SendAck>("chat_send", { input });
 export const chatStop = (sessionId: string) => call<boolean>("chat_stop", { sessionId });
 export const chatEditUser = (sessionId: string, messageId: string, text: string) =>

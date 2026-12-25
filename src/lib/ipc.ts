@@ -1,6 +1,10 @@
 import type {
   AppErrorShape,
   ConnectionInput,
+  MemoryDto,
+  MemoryInput,
+  ProfileDto,
+  ProfileVersionDto,
   ProviderDto,
   ProviderInput,
   ProviderStatus,
@@ -86,6 +90,20 @@ export const providersListModels = (input: ConnectionInput) =>
   call<string[]>("providers_list_models", { input });
 
 export const defaultWorkDir = () => call<string | null>("default_work_dir");
+
+/* --------------------------------- Memori --------------------------------- */
+
+export const memoriesList = () => call<MemoryDto[]>("memories_list");
+export const memorySave = (input: MemoryInput) => call<MemoryDto>("memory_save", { input });
+export const memoryDelete = (id: string) => call<void>("memory_delete", { id });
+export const memoryPin = (id: string, pinned: boolean) => call<MemoryDto>("memory_pin", { id, pinned });
+export const memorySearch = (query: string) =>
+  call<{ items: MemoryDto[] }>("memory_search", { query });
+export const profileGet = () => call<ProfileDto>("profile_get");
+export const profileSet = (body: string, reason?: string | null) =>
+  call<ProfileDto>("profile_set", { body, reason: reason ?? null });
+export const profileVersions = () => call<ProfileVersionDto[]>("profile_versions");
+export const profileRollback = (versionId: number) => call<ProfileDto>("profile_rollback", { versionId });
 
 /* --------------------------------- Settings -------------------------------- */
 

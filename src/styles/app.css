@@ -297,3 +297,33 @@ textarea,
     transition-duration: 0.01ms !important;
   }
 }
+
+.msg-feedback-note {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 560px;
+}
+
+.msg-feedback-input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12px;
+  outline: none;
+  transition: border-color var(--t-base) var(--ease);
+}
+
+.msg-feedback-input:focus {
+  border-color: var(--line-strong);
+}
+
+.msg-feedback-input::placeholder {
+  color: var(--text-3);
+}

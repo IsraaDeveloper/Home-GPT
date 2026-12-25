@@ -77,6 +77,9 @@ export function BehaviorTab() {
           </p>
         )}
         {error && <p className="mt-2 text-[12px] text-err">{error}</p>}
+        <p className="text-[12px] leading-relaxed text-text-3">
+          Memori otomatis (simpan fakta/preferensi lintas sesi) diatur dari halaman <span className="text-text-2">Memori</span>.
+        </p>
       </section>
 
       <section className="border-t border-line pt-6">

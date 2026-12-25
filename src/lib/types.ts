@@ -109,6 +109,7 @@ export interface ChatMessageDto {
   inputTokens: number | null;
   outputTokens: number | null;
   feedback: number | null;
+  feedbackNote: string | null;
   parts: PartDto[];
 }
 
@@ -168,6 +169,50 @@ export interface CompactAck {
   newSessionId: string;
   summaryTokens: number;
   steps: number;
+}
+
+/* --------------------------------- Memory --------------------------------- */
+
+export type MemoryKind = "fact" | "preference" | "correction" | "project";
+
+export interface MemoryDto {
+  id: string;
+  kind: MemoryKind;
+  content: string;
+  pinned: boolean;
+  source: string;
+  createdAt: string;
+  updatedAt: string;
+  lastUsedAt: string | null;
+  useCount: number;
+}
+
+export interface MemoryInput {
+  id?: string | null;
+  kind: MemoryKind;
+  content: string;
+  pinned?: boolean | null;
+}
+
+export interface ProfileDto {
+  body: string;
+  updatedAt: string;
+}
+
+export interface ProfileVersionDto {
+  id: number;
+  body: string;
+  reason: string;
+  source: string;
+  createdAt: string;
+}
+
+export interface EvalAck {
+  profileChanged: boolean;
+  memoriesSaved: number;
+  profileReason: string | null;
+  savedMemoryContents: string[];
+  feedbackCount: number;
 }
 
 /** Penanda pesan pertama sesi lanjutan yang berisi ringkasan compact. */

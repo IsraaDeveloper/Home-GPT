@@ -74,7 +74,7 @@ interface ChatState {
   send: (text: string) => Promise<void>;
   regenerate: (assistantMessageId: string) => Promise<void>;
   editUser: (messageId: string, text: string) => Promise<void>;
-  feedback: (messageId: string, value: number) => Promise<void>;
+  feedback: (messageId: string, value: number, note?: string | null) => Promise<void>;
   stop: () => Promise<void>;
   dismissError: () => void;
 
@@ -383,13 +383,17 @@ export const useChat = create<ChatState>((set, get) => ({
     }
   },
 
-  feedback: async (messageId, value) => {
+  feedback: async (messageId, value, note) => {
     const prev = get().messages;
     set({
-      messages: prev.map((m) => (m.id === messageId ? { ...m, feedback: value === 0 ? null : value } : m)),
+      messages: prev.map((m) =>
+        m.id === messageId ? { ...m, feedback: value === 0 ? null : value, feedbackNote: note ?? m.feedbackNote ?? null } : m,
+      ),
     });
     try {
-      await ipc.messageFeedback(messageId, value);
+      await ipc.messageFeedback(messageId, value, note ?? null);
+      // Evaluasi pola feedback di belakang layar (M5) tanpa memblok UI.
+      if (value !== 0) void ipc.feedbackEvaluate(get().activeSessionId).catch(() => undefined);
     } catch {
       set({ messages: prev });
     }
@@ -417,35 +421,34 @@ export const useChat = create<ChatState>((set, get) => ({
       if (e.edited && e.userMessageId) {
         const idx = messages.findIndex((m) => m.id === e.userMessageId);
         if (idx >= 0) {
-          const edited = {
+          const edited: ChatMessageDto = {
             ...messages[idx],
             parts: messages[idx].parts.map((p) => (p.kind === "text" ? { ...p, content: e.text } : p)),
           };
           messages = [...messages.slice(0, idx), edited];
         }
       } else if (e.userMessageId) {
-        messages = [
-          ...messages,
-          {
-            id: e.userMessageId,
-            sessionId: e.sessionId,
-            role: "user",
-            createdAt: new Date().toISOString(),
-            inputTokens: null,
-            outputTokens: null,
-            feedback: null,
-            parts: [
-              {
-                id: `${e.userMessageId}-text`,
-                kind: "text",
-                content: e.text,
-                toolCallId: null,
-                toolName: null,
-                toolStatus: null,
-              },
-            ],
-          },
-        ];
+        const userMsg: ChatMessageDto = {
+          id: e.userMessageId,
+          sessionId: e.sessionId,
+          role: "user",
+          createdAt: new Date().toISOString(),
+          inputTokens: null,
+          outputTokens: null,
+          feedback: null,
+          feedbackNote: null,
+          parts: [
+            {
+              id: `${e.userMessageId}-text`,
+              kind: "text",
+              content: e.text,
+              toolCallId: null,
+              toolName: null,
+              toolStatus: null,
+            },
+          ],
+        };
+        messages = [...messages, userMsg];
       }
 
       // Regenerate: buang pesan assistant yang diulang beserta semua sesudahnya.
@@ -454,19 +457,18 @@ export const useChat = create<ChatState>((set, get) => ({
         messages = messages.slice(0, regenIdx);
       }
 
-      messages = [
-        ...messages,
-        {
-          id: e.assistantMessageId,
-          sessionId: e.sessionId,
-          role: "assistant",
-          createdAt: new Date().toISOString(),
-          inputTokens: null,
-          outputTokens: null,
-          feedback: null,
-          parts: [],
-        },
-      ];
+      const assistantMsg: ChatMessageDto = {
+        id: e.assistantMessageId,
+        sessionId: e.sessionId,
+        role: "assistant",
+        createdAt: new Date().toISOString(),
+        inputTokens: null,
+        outputTokens: null,
+        feedback: null,
+        feedbackNote: null,
+        parts: [],
+      };
+      messages = [...messages, assistantMsg];
       return {
         messages,
         stream: { sessionId: e.sessionId, messageId: e.assistantMessageId, phase: "waiting", activeTool: null },

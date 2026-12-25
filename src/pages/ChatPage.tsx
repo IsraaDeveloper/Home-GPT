@@ -1,4 +1,4 @@
-﻿import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowDown,
   CaretDown,
@@ -259,7 +259,7 @@ export function ChatPage() {
                         <span className="flex min-w-0 flex-col items-start">
                           <span className="max-w-[250px] truncate text-[13px] text-text">{m.displayName}</span>
                           <span className="text-[12px] text-text-3">
-                            {formatTokensShort(m.contextWindow)} context · {formatTokensShort(m.maxOutput)} output
+                            {formatTokensShort(m.contextWindow)} context � {formatTokensShort(m.maxOutput)} output
                           </span>
                         </span>
                         {active && <Check size={14} className="shrink-0 text-accent-text" />}
@@ -325,7 +325,7 @@ export function ChatPage() {
               mengedit, menghapus, menjalankan perintah terminal, dan mengambil halaman web.
             </p>
             <p className="mt-4 text-[12px] text-text-3">
-              Model aktif: <span className="text-text-2">{selectedModel.model.displayName}</span> ·{" "}
+              Model aktif: <span className="text-text-2">{selectedModel.model.displayName}</span> �{" "}
               <span className="mono">{formatTokensShort(selectedModel.model.contextWindow)}</span> context
             </p>
           </div>
@@ -335,7 +335,7 @@ export function ChatPage() {
           <div ref={scrollRef} onScroll={onScroll} className="h-full overflow-y-auto">
             <div className="mx-auto flex w-full max-w-[760px] flex-col gap-6 px-6 py-6">
               {messages.map((m) => (
-                <Suspense key={m.id} fallback={<p className="msg-waiting">Memuat pesan…</p>}>
+                <Suspense key={m.id} fallback={<p className="msg-waiting">Memuat pesan</p>}>
                   <MessageItem
                     message={m}
                     streaming={Boolean(stream && stream.messageId === m.id)}
@@ -343,14 +343,14 @@ export function ChatPage() {
                     workDir={workDir}
                     onRegenerate={() => void useChat.getState().regenerate(m.id)}
                     onEdit={(text) => void useChat.getState().editUser(m.id, text)}
-                    onFeedback={(v) => void useChat.getState().feedback(m.id, v)}
+                    onFeedback={(v, note) => void useChat.getState().feedback(m.id, v, note)}
                   />
                 </Suspense>
               ))}
               {streamingHere && stream && messages.every((m) => m.id !== stream.messageId) && (
                 <div className="msg msg-assistant">
                   <div className="msg-role">HomeGPT</div>
-                  <p className="msg-waiting">{stream.activeTool ? `Menjalankan ${stream.activeTool}…` : "Menunggu jawaban…"}</p>
+                  <p className="msg-waiting">{stream.activeTool ? `Menjalankan ${stream.activeTool}` : "Menunggu jawaban"}</p>
                 </div>
               )}
             </div>
@@ -408,7 +408,7 @@ export function ChatPage() {
         <div className="mx-auto w-full max-w-[760px] px-6 pb-2">
           <div className="flex items-center gap-2 rounded-md border border-line bg-surface-1 px-3 py-2.5 text-[13px] text-text-2">
             <CircleNotch size={15} className="spin shrink-0 text-accent-text" />
-            Merangkum percakapan dan menyiapkan sesi lanjutan…
+            Merangkum percakapan dan menyiapkan sesi lanjutan
           </div>
         </div>
       )}

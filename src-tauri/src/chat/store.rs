@@ -47,6 +47,7 @@ pub struct MessageDto {
     pub input_tokens: Option<i64>,
     pub output_tokens: Option<i64>,
     pub feedback: Option<i64>,
+    pub feedback_note: Option<String>,
     pub parts: Vec<PartDto>,
 }
 
@@ -185,7 +186,7 @@ pub fn list_messages(conn: &Connection, session_id: &str) -> AppResult<Vec<Messa
     }
 
     let mut stmt = conn.prepare(
-        "SELECT id, session_id, role, created_at, input_tokens, output_tokens, feedback
+        "SELECT id, session_id, role, created_at, input_tokens, output_tokens, feedback, feedback_note
          FROM messages WHERE session_id = ?1 ORDER BY created_at ASC, rowid ASC",
     )?;
     let mut messages: Vec<MessageDto> = stmt
@@ -198,6 +199,7 @@ pub fn list_messages(conn: &Connection, session_id: &str) -> AppResult<Vec<Messa
                 input_tokens: r.get(4)?,
                 output_tokens: r.get(5)?,
                 feedback: r.get(6)?,
+                feedback_note: r.get(7)?,
                 parts: vec![],
             })
         })?
@@ -224,14 +226,24 @@ pub fn list_messages(conn: &Connection, session_id: &str) -> AppResult<Vec<Messa
     Ok(messages)
 }
 
+#[allow(dead_code)]
 pub fn set_feedback(conn: &Connection, message_id: &str, value: i64) -> AppResult<()> {
+    set_feedback_with_note(conn, message_id, value, None)
+}
+
+/// Simpan nilai umpan balik + catatan opsional. Menghapus umpan balik (value=0) ikut menghapus catatan.
+pub fn set_feedback_with_note(conn: &Connection, message_id: &str, value: i64, note: Option<&str>) -> AppResult<()> {
     if !(-1..=1).contains(&value) {
         return Err(AppError::validation("Nilai feedback harus -1, 0, atau 1."));
     }
-    let affected = conn.execute(
-        "UPDATE messages SET feedback = ?1 WHERE id = ?2",
-        params![if value == 0 { None } else { Some(value) }, message_id],
-    )?;
+    let affected = if value == 0 {
+        conn.execute("UPDATE messages SET feedback = NULL, feedback_note = NULL WHERE id = ?1", params![message_id])?
+    } else {
+        conn.execute(
+            "UPDATE messages SET feedback = ?1, feedback_note = COALESCE(?2, feedback_note) WHERE id = ?3",
+            params![value, note, message_id],
+        )?
+    };
     if affected == 0 {
         return Err(AppError::not_found("Pesan tidak ditemukan."));
     }

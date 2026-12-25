@@ -2,6 +2,7 @@
 
 pub mod activity;
 pub mod fs;
+pub mod memory_tools;
 pub mod policy;
 pub mod registry;
 pub mod shell;

@@ -13,7 +13,7 @@ interface Props {
   workDir: string | null;
   onRegenerate: () => void;
   onEdit: (text: string) => void;
-  onFeedback: (value: number) => void;
+  onFeedback: (value: number, note?: string | null) => void;
 }
 
 async function copyText(text: string) {
@@ -77,11 +77,23 @@ export function MessageItem({ message, streaming, activeTool, workDir, onRegener
   const [draft, setDraft] = useState(text);
   const [copied, setCopied] = useState(false);
 
+  const [noteOpen, setNoteOpen] = useState(false);
+  const [noteDraft, setNoteDraft] = useState(message.feedbackNote ?? "");
+
   const doCopy = async () => {
     if (await copyText(text)) {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1400);
     }
+  };
+
+  const submitFeedback = (value: number) => {
+    if (value === 0) { setNoteOpen(false); onFeedback(0, null); return; }
+    if (message.feedback === value && !noteOpen) { onFeedback(0, null); return; }
+    // Simpan nilai dulu (langsung tampil aktif), lalu tawarkan catatan opsional.
+    onFeedback(value, message.feedbackNote ?? null);
+    setNoteDraft(message.feedbackNote ?? "");
+    setNoteOpen(true);
   };
 
   if (isUser) {
@@ -192,17 +204,34 @@ export function MessageItem({ message, streaming, activeTool, workDir, onRegener
           <ActionIcon
             label="Jawaban bagus"
             active={message.feedback === 1}
-            onClick={() => onFeedback(message.feedback === 1 ? 0 : 1)}
+            onClick={() => submitFeedback(1)}
           >
             <ThumbsUp size={14} weight={message.feedback === 1 ? "fill" : "regular"} />
           </ActionIcon>
           <ActionIcon
             label="Jawaban kurang bagus"
             active={message.feedback === -1}
-            onClick={() => onFeedback(message.feedback === -1 ? 0 : -1)}
+            onClick={() => submitFeedback(-1)}
           >
             <ThumbsDown size={14} weight={message.feedback === -1 ? "fill" : "regular"} />
           </ActionIcon>
+        </div>
+      )}
+      {!streaming && noteOpen && (
+        <div className="msg-feedback-note">
+          <input
+            className="msg-feedback-input"
+            value={noteDraft}
+            onChange={(e) => setNoteDraft(e.target.value)}
+            placeholder={message.feedback === 1 ? "Kenapa bagus? (opsional)" : "Apa yang kurang? (opsional)"}
+            aria-label="Catatan umpan balik"
+            onKeyDown={(e) => {
+              if (e.key === "Enter") { e.preventDefault(); onFeedback(message.feedback ?? 1, noteDraft.trim() || null); setNoteOpen(false); }
+              else if (e.key === "Escape") setNoteOpen(false);
+            }}
+          />
+          <button type="button" className="btn btn-primary h-7" onClick={() => { onFeedback(message.feedback ?? 1, noteDraft.trim() || null); setNoteOpen(false); }}>Kirim</button>
+          <button type="button" className="btn btn-ghost h-7" onClick={() => setNoteOpen(false)}>Batal</button>
         </div>
       )}
     </div>
