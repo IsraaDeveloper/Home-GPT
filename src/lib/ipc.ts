@@ -1,4 +1,12 @@
-/** Panggilan aman ke backend Tauri; mengembalikan null saat dirender di browser (vite dev). */
+import type {
+  AppErrorShape,
+  ConnectionInput,
+  ProviderDto,
+  ProviderInput,
+  ProviderStatus,
+  TestInput,
+  TestResult,
+} from "./types";
 
 type InvokeFn = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
 
@@ -11,6 +19,39 @@ async function getInvoke(): Promise<InvokeFn | null> {
 export const isTauri = (): boolean =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
+export function toAppError(e: unknown): AppErrorShape {
+  if (e && typeof e === "object" && "message" in e) {
+    const obj = e as { code?: unknown; message?: unknown };
+    return {
+      code: typeof obj.code === "string" ? obj.code : "error",
+      message: typeof obj.message === "string" ? obj.message : String(obj.message),
+    };
+  }
+  return { code: "error", message: typeof e === "string" ? e : "Terjadi kesalahan yang tidak diketahui." };
+}
+
+export class IpcError extends Error implements AppErrorShape {
+  code: string;
+  constructor(e: AppErrorShape) {
+    super(e.message);
+    this.code = e.code;
+  }
+}
+
+/** Panggil command Tauri; melempar IpcError({code, message}) saat gagal. */
+export async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  const invoke = await getInvoke();
+  if (!invoke) {
+    throw new IpcError({ code: "no_tauri", message: "Backend Tauri tidak tersedia di jendela ini." });
+  }
+  try {
+    return await invoke<T>(cmd, args);
+  } catch (e) {
+    throw new IpcError(toAppError(e));
+  }
+}
+
+/** Versi aman: null di luar Tauri (mis. saat halaman dibuka di browser). */
 export async function invokeSafe<T>(cmd: string, args?: Record<string, unknown>): Promise<T | null> {
   const invoke = await getInvoke();
   if (!invoke) return null;
@@ -31,4 +72,34 @@ export interface AppInfo {
 
 export async function appInfo(): Promise<AppInfo | null> {
   return invokeSafe<AppInfo>("app_info");
+}
+
+/* ----------------------------- Provider & model ---------------------------- */
+
+export const providersList = () => call<ProviderDto[]>("providers_list");
+export const providersStatus = () => call<ProviderStatus>("providers_status");
+export const providersSave = (input: ProviderInput) => call<ProviderDto>("providers_save", { input });
+export const providersDelete = (id: string) => call<void>("providers_delete", { id });
+export const modelsSetDefault = (id: string) => call<void>("models_set_default", { id });
+export const providersTest = (input: TestInput) => call<TestResult>("providers_test", { input });
+export const providersListModels = (input: ConnectionInput) =>
+  call<string[]>("providers_list_models", { input });
+
+export const defaultWorkDir = () => call<string | null>("default_work_dir");
+
+/* --------------------------------- Settings -------------------------------- */
+
+export const settingsGet = (key: string) => call<string | null>("settings_get", { key });
+export const settingsSet = (key: string, value: string) => call<void>("settings_set", { key, value });
+
+/** Buka dialog pilih folder native. Mengembalikan null jika dibatalkan. */
+export async function pickFolder(title: string, defaultPath?: string | null): Promise<string | null> {
+  if (!isTauri()) return null;
+  try {
+    const { open } = await import("@tauri-apps/plugin-dialog");
+    const picked = await open({ directory: true, multiple: false, title, defaultPath: defaultPath ?? undefined });
+    return typeof picked === "string" ? picked : null;
+  } catch {
+    return null;
+  }
 }

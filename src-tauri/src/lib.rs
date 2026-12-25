@@ -1,6 +1,18 @@
+use std::sync::Mutex;
+
 use serde::Serialize;
 
+mod commands;
+mod db;
+mod error;
+mod providers;
+mod vault;
 mod window;
+#[cfg(test)]
+mod tests;
+
+use commands::HttpState;
+use db::Db;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -20,8 +32,32 @@ fn app_info() -> AppInfo {
 }
 
 pub fn run() {
+    let db_path = db::default_db_path();
+    if let Some(parent) = db_path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let db = Db::open(&db_path).unwrap_or_else(|e| panic!("gagal membuka database {}: {e}", db_path.display()));
+    db.with(|conn| db::migrate(conn))
+        .unwrap_or_else(|e| panic!("gagal migrasi database: {e}"));
+
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![app_info, window::window_action])
+        .plugin(tauri_plugin_dialog::init())
+        .manage(db)
+        .manage(HttpState(Mutex::new(None)))
+        .invoke_handler(tauri::generate_handler![
+            app_info,
+            window::window_action,
+            commands::providers_list,
+            commands::providers_save,
+            commands::providers_delete,
+            commands::providers_test,
+            commands::providers_list_models,
+            commands::providers_status,
+            commands::models_set_default,
+            commands::default_work_dir,
+            commands::settings_get,
+            commands::settings_set,
+        ])
         .run(tauri::generate_context!())
         .expect("gagal menjalankan HomeGPT");
 }

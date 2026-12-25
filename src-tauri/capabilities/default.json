@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Izin default HomeGPT",
   "windows": ["main"],
-  "permissions": ["core:default", "core:window:allow-start-dragging"]
+  "permissions": ["core:default", "core:window:allow-start-dragging", "dialog:allow-open"]
 }

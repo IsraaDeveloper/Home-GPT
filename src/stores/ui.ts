@@ -14,6 +14,9 @@ interface UiState {
   /** Perintah jendela didelegasikan ke titlebar (satu tempat). */
   windowCommand: ((action: WindowAction) => void) | null;
   setWindowCommand: (fn: ((action: WindowAction) => void) | null) => void;
+  /** Niat satu kali saat pindah halaman, mis. "add-provider" membuka form tambah provider. */
+  settingsIntent: string | null;
+  setSettingsIntent: (intent: string | null) => void;
 }
 
 export const useUi = create<UiState>((set) => ({
@@ -25,4 +28,6 @@ export const useUi = create<UiState>((set) => ({
   setMaximized: (maximized) => set({ maximized }),
   windowCommand: null,
   setWindowCommand: (windowCommand) => set({ windowCommand }),
+  settingsIntent: null,
+  setSettingsIntent: (settingsIntent) => set({ settingsIntent }),
 }));
