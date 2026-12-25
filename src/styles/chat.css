@@ -593,6 +593,108 @@
   box-shadow: var(--shadow-modal);
 }
 
+/* --------------------------------------------------------------------------
+   Meter konteks + compact
+   -------------------------------------------------------------------------- */
+
+.ctx-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: var(--r-sm);
+  color: var(--text-2);
+  transition:
+    background-color var(--t-base) var(--ease),
+    color var(--t-base) var(--ease);
+}
+
+.ctx-meter:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.ctx-meter[data-level="warn"] {
+  color: var(--warn);
+}
+
+.ctx-meter[data-level="full"] {
+  color: var(--err);
+}
+
+.ctx-meter[data-level="full"] .font-medium {
+  color: var(--text);
+}
+
+/* Popover detail konteks: menempel di bawah tombol meter */
+.ctx-pop {
+  position: absolute;
+  right: 0;
+  top: 36px;
+  z-index: 30;
+  width: 320px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-3);
+  box-shadow: var(--shadow-pop);
+}
+
+.ctx-bar {
+  height: 100%;
+  border-radius: var(--r-sm);
+  background: var(--accent);
+}
+
+.ctx-bar[data-level="warn"] {
+  background: var(--warn);
+}
+
+.ctx-bar[data-level="full"] {
+  background: var(--err);
+}
+
+/* Blok ringkasan compact di awal sesi lanjutan */
+.compact-block {
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+}
+
+.compact-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  text-align: left;
+  color: var(--text-2);
+  transition: background-color var(--t-base) var(--ease);
+}
+
+.compact-head:hover {
+  background: var(--surface-hover);
+}
+
+.compact-head svg {
+  color: var(--text-3);
+  transition: transform var(--t-base) var(--ease);
+}
+
+.compact-preview {
+  margin: 0;
+  padding: 0 10px 9px 31px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-3);
+}
+
+.compact-body {
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--line);
+}
+
 /* Kotak tulis: fokus ditandai oleh border pembungkus, textarea tidak menggambar outline ganda */
 .composer-box textarea,
 .composer-box textarea:focus-visible {

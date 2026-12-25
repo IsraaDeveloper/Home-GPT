@@ -6,8 +6,11 @@ use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::chat::resolve::first_default_model_pk;
+use crate::chat::tokens::ContextStatus;
 use crate::chat::runner::{run_turn, ApprovalState, ChatRuntime, TurnDeps};
 use crate::chat::store::{self as store, MessageDto, SessionDto};
+
+use rusqlite::OptionalExtension;
 use crate::commands::HttpState;
 use crate::db::Db;
 use crate::error::{AppError, AppResult};
@@ -94,6 +97,76 @@ pub async fn message_feedback(db: State<'_, Db>, message_id: String, value: i64)
 #[tauri::command]
 pub async fn session_todos(db: State<'_, Db>, session_id: String) -> AppResult<Vec<TodoItem>> {
     Ok(todos::load_todos(&db, &session_id))
+}
+
+/* ------------------------------ Konteks & compact ----------------------------- */
+
+fn read_work_dir(db: &Db) -> String {
+    db.with(|conn| {
+        let v: Option<String> = conn
+            .query_row("SELECT value FROM settings WHERE key = 'work_dir'", [], |r| r.get(0))
+            .ok();
+        Ok(v)
+    })
+    .ok()
+    .flatten()
+    .filter(|s| !s.trim().is_empty())
+    .unwrap_or_else(|| dirs::home_dir().map(|h| h.to_string_lossy().to_string()).unwrap_or_else(|| ".".into()))
+}
+
+/// Status konteks sesi (meter di header chat). Dihitung ulang dari DB setiap kali diminta.
+#[tauri::command]
+pub async fn context_get(db: State<'_, Db>, session_id: String) -> AppResult<Option<ContextStatus>> {
+    let work_dir = read_work_dir(&db);
+    db.with(|conn| {
+        let model_pk: Option<String> = conn
+            .query_row("SELECT model_id FROM sessions WHERE id = ?1", rusqlite::params![session_id], |r| r.get(0))
+            .optional()?;
+        Ok(crate::chat::context::session_context(conn, &session_id, model_pk.as_deref(), &work_dir))
+    })
+}
+
+#[derive(serde::Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct CompactAck {
+    pub old_session_id: String,
+    pub new_session_id: String,
+    pub summary_tokens: i64,
+    pub steps: u32,
+}
+
+/// Rangkum sesi ini lalu buka sesi lanjutan otomatis. Ditolak bila giliran lain sedang berjalan.
+#[tauri::command]
+pub async fn compact_run(
+    app: AppHandle,
+    runtime: State<'_, ChatRuntime>,
+    http: State<'_, HttpState>,
+    session_id: String,
+) -> AppResult<CompactAck> {
+    if runtime.is_running(&session_id) {
+        return Err(AppError::new("busy", "Tunggu jawaban selesai atau hentikan dulu sebelum compact."));
+    }
+    let client = http.client()?;
+    // Rangkuman bisa beberapa panggilan model; jalankan di thread terpisah dan tunggu hasilnya.
+    let (tx, rx) = std::sync::mpsc::channel();
+    let appc = app.clone();
+    let sid = session_id.clone();
+    std::thread::spawn(move || {
+        let db_state = appc.state::<Db>();
+        let result = crate::chat::compact::run_compact(&appc, &db_state, &client, &sid);
+        let _ = tx.send(result);
+    });
+    let result = rx
+        .recv()
+        .map_err(|_| AppError::new("internal", "Compact berhenti tanpa hasil."))??;
+    // Siapkan event: start dipancarkan command. Saat compact selesai, `session:compacted` membawa UI ke sesi baru.
+    let result = CompactAck {
+        old_session_id: result.old_session_id,
+        new_session_id: result.new_session_id,
+        summary_tokens: result.summary_tokens,
+        steps: result.steps,
+    };
+    Ok(result)
 }
 
 /* ------------------------------ Jalankan giliran ----------------------------- */

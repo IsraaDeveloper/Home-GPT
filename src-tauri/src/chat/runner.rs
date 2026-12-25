@@ -264,7 +264,7 @@ fn run_turn_inner(deps: &TurnDeps<'_>, session_id: &str, assistant_message_id: &
         }
     };
     let base_url = normalize_base_url(resolved.protocol, &resolved.base_url)?;
-    let max_output = resolved.model.max_output.clamp(1, 32_768);
+    let max_output = crate::chat::tokens::effective_max_output(resolved.model.context_window, resolved.model.max_output);
     let context_window = resolved.model.context_window.max(1);
 
     let work_dir = read_setting(db, "work_dir").unwrap_or_else(|| {
@@ -301,7 +301,25 @@ fn run_turn_inner(deps: &TurnDeps<'_>, session_id: &str, assistant_message_id: &
         return Err(e);
     }
     let mut provider_msgs: Vec<ChatMessage> = history.into_iter().map(Into::into).collect();
-    let system = system_prompt(&work_dir);
+    // Untuk provider: pesan pertama berisi ringkasan compact dikirim sebagai system tambahan
+    // (bukan pesan user), supaya model memperlakukannya sebagai konteks, bukan perintah pengguna.
+    let mut compact_context: Option<String> = None;
+    let has_summary_head = db.with(|conn| crate::chat::store::session_has_compact_summary(conn, session_id))?;
+    if has_summary_head {
+        if let Some(first) = provider_msgs.first().cloned() {
+            compact_context = Some(first.content);
+            provider_msgs.remove(0);
+        }
+    }
+    let system = match &compact_context {
+        Some(summary) => format!("{}\n\n{}", system_prompt(&work_dir), summary),
+        None => system_prompt(&work_dir),
+    };
+
+    // Meter konteks: blokir SEBELUM memanggil provider bila prompt + reserved output tidak muat.
+    // Ini juga berlaku di tengah agent loop (hasil tool bisa membuat prompt membengkak).
+        let encoding_tok = crate::chat::tokens::encoding_for_model(&resolved.model.model_id);
+        let mut calibration = db.with(|conn| Ok(crate::chat::tokens::load_calibration(conn, &model_pk)))?;
 
     let sink = EmitterSink {
         app: app.clone(),
@@ -328,6 +346,40 @@ fn run_turn_inner(deps: &TurnDeps<'_>, session_id: &str, assistant_message_id: &
         }
         iterations += 1;
         let _ = app.emit("chat:step", json!({"sessionId": session_id, "messageId": assistant_message_id, "step": iterations}));
+
+        // ---- Meter konteks: hitung prompt + reserved output. Tidak muat → blokir dengan error "context_full". ----
+        // Jangan hitung pesan assistant yang baris ini (kosong, baru dibuat); prompt berisi riwayat
+        // sampai pesan terakhir yang sudah ada + semua langkah sebelum langkah ini.
+        let raw_prompt = crate::chat::tokens::estimate_prompt_raw(encoding_tok, Some(&system), &provider_msgs, &tool_specs);
+        let b = crate::chat::tokens::budget(raw_prompt, calibration, context_window, max_output);
+        let pct = (((b.calibrated_estimate + max_output) as f64 / context_window as f64) * 100.0).clamp(0.0, 100.0);
+        let _ = app.emit(
+            "context:update",
+            json!({
+                "sessionId": session_id,
+                "used": b.calibrated_estimate,
+                "total": context_window,
+                "reservedOutput": max_output,
+                "percent": (pct * 10.0).round() / 10.0,
+                "blocked": !b.fits,
+            }),
+        );
+        if !b.fits {
+            let e = AppError::new(
+                "context_full",
+                format!(
+                    "Konteks penuh: perkiraan prompt {} token + output {} token melebihi context window {} token. Klik Compact untuk melanjutkan di sesi baru.",
+                    b.calibrated_estimate, max_output, context_window
+                ),
+            );
+            cleanup_empty_assistant(db, session_id, assistant_message_id);
+            emit_error(app, session_id, assistant_message_id, &e);
+            let _ = app.emit(
+                "context:blocked",
+                json!({"sessionId": session_id, "used": b.calibrated_estimate, "total": context_window}),
+            );
+            return Err(e);
+        }
 
         // Id bagian untuk teks/reasoning langkah ini dibuat sebelum stream supaya delta pertamanya
         // langsung punya tujuan. Bagian kosong dibersihkan setelah stream selesai.
@@ -391,6 +443,16 @@ fn run_turn_inner(deps: &TurnDeps<'_>, session_id: &str, assistant_message_id: &
         let _ = saved;
         if let Some(i) = c.input_tokens {
             final_input_tokens = Some(i);
+            // Kalibrasi: bandingkan usage asli provider dengan estimasi mentah untuk prompt yang SAMA.
+            calibration = db.with(|conn| {
+                let raw_for_actual = crate::chat::tokens::estimate_prompt_raw(
+                    encoding_tok,
+                    Some(&system),
+                    &provider_msgs,
+                    &tool_specs,
+                );
+                Ok(crate::chat::tokens::update_calibration(conn, &model_pk, raw_for_actual, i))
+            })?;
         }
         if let Some(o) = c.output_tokens {
             final_output_tokens = Some(final_output_tokens.unwrap_or(0) + o);

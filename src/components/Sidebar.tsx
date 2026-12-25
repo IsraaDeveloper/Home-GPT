@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { DotsThree, PencilSimple, Plus, Trash } from "@phosphor-icons/react";
+import { Archive, DotsThree, PencilSimple, Plus, Trash } from "@phosphor-icons/react";
 import { ConfirmDialog } from "./providers/ProviderForm";
 import { useChat } from "../stores/chat";
 
 /**
  * Sidebar daftar sesi: tombol Percakapan baru, daftar sesi (judul, potongan pesan
- * terakhir), menu ubah judul / hapus per item.
+ * terakhir, penanda arsip), menu ubah judul / hapus per item.
  */
 export function Sidebar() {
   const sessions = useChat((s) => s.sessions);
@@ -15,6 +15,7 @@ export function Sidebar() {
   const newSession = useChat((s) => s.newSession);
   const renameSession = useChat((s) => s.renameSession);
   const deleteSession = useChat((s) => s.deleteSession);
+
   const [menuId, setMenuId] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
@@ -76,6 +77,7 @@ export function Sidebar() {
             {sessions.map((s) => {
               const active = s.id === activeSessionId;
               const running = stream?.sessionId === s.id;
+              const archived = s.status === "archived";
               return (
                 <li key={s.id} className="group relative">
                   {renamingId === s.id ? (
@@ -103,11 +105,16 @@ export function Sidebar() {
                       title={s.title}
                     >
                       <span className="flex w-full items-center gap-1.5">
-                        <span className="truncate text-[13px] font-medium">{s.title}</span>
+                        <span className={"truncate text-[13px] font-medium " + (archived ? "text-text-2" : "")}>{s.title}</span>
                         {running && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" title="Sedang menjawab" />}
+                        {archived && (
+                          <span className="ml-auto flex shrink-0 items-center gap-1 text-[12px] font-normal text-text-3" title="Sudah di-compact — hanya bisa dibaca">
+                            <Archive size={12} />
+                          </span>
+                        )}
                       </span>
                       <span className="w-full truncate text-[12px] text-text-3">
-                        {s.status === "archived" ? "Diarsipkan" : (s.lastMessage ?? "Belum ada pesan")}
+                        {archived ? "Diarsipkan" : (s.lastMessage ?? "Belum ada pesan")}
                       </span>
                     </button>
                   )}

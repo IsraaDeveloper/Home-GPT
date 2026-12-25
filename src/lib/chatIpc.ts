@@ -2,6 +2,8 @@ import type {
   ActivityDto,
   ApprovalRequest,
   ChatMessageDto,
+  CompactAck,
+  ContextStatus,
   SendAck,
   SendInput,
   SessionDto,
@@ -38,6 +40,34 @@ export const activityList = (filter?: { sessionId?: string | null; tool?: string
   });
 export const activityClear = () => call<void>("activity_clear");
 export const activityTools = () => call<{ tools: string[] }>("activity_tools");
+
+export const contextGet = (sessionId: string) => call<ContextStatus | null>("context_get", { sessionId });
+export const compactRun = (sessionId: string) => call<CompactAck>("compact_run", { sessionId });
+
+export interface ContextUpdateEvent {
+  sessionId: string;
+  used: number;
+  total: number;
+  reservedOutput: number;
+  percent: number;
+  blocked: boolean;
+}
+
+export interface CompactedEvent {
+  oldSessionId: string;
+  newSessionId: string;
+  summaryTokens: number;
+  steps: number;
+}
+
+/** Berlangganan update meter konteks dari runner (dipancarkan tiap langkah model). */
+export async function listenContext(onUpdate: (e: ContextUpdateEvent) => void): Promise<() => void> {
+  return safeListen("context:update", onUpdate);
+}
+
+export async function listenCompacted(onCompacted: (e: CompactedEvent) => void): Promise<() => void> {
+  return safeListen("session:compacted", onCompacted);
+}
 
 /* ------------------------------ Events stream ----------------------------- */
 

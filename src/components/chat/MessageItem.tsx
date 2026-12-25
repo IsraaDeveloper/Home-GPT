@@ -3,6 +3,7 @@ import { ArrowClockwise, Check, Copy, PencilSimple, ThumbsDown, ThumbsUp } from 
 import type { ChatMessageDto, PartDto } from "../../lib/types";
 import { Markdown } from "./Markdown";
 import { ToolCard } from "./ToolCard";
+import { CompactSummaryBlock } from "./CompactSummaryBlock";
 
 interface Props {
   message: ChatMessageDto;
@@ -84,6 +85,10 @@ export function MessageItem({ message, streaming, activeTool, workDir, onRegener
   };
 
   if (isUser) {
+    // Sesi lanjutan compact: pesan user pertama berisi konteks ringkasan (bukan tulisan pengguna).
+    if (message.parts.some((p) => p.toolStatus === "compact" || p.toolName === "__compact_summary__")) {
+      return <CompactSummaryBlock message={message} />;
+    }
     return (
       <div className="msg msg-user">
         <div className="msg-role">Kamu</div>

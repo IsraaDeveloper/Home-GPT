@@ -16,7 +16,15 @@ pub struct SessionDto {
     pub updated_at: String,
     pub message_count: i64,
     pub last_message: Option<String>,
+    /// Token ringkasan compact (hanya diisi untuk sesi lanjutan hasil compact).
+    pub compact_summary_tokens: Option<i64>,
 }
+
+/// Ekspresi SQL cuplikan pesan terakhir: abaikan konteks ringkasan compact dan pesan yang
+/// hanya berisi pemanggilan tool (tanpa teks), supaya sidebar menampilkan percakapan nyata.
+const LAST_TEXT_SQL: &str = "(SELECT p.content FROM messages m JOIN parts p ON p.message_id = m.id
+     WHERE m.session_id = s.id AND p.kind = 'text' AND p.content <> '' AND COALESCE(p.tool_status, '') <> 'compact'
+     ORDER BY m.created_at DESC, p.seq DESC LIMIT 1)";
 
 #[derive(serde::Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -54,18 +62,15 @@ pub fn create_session(conn: &Connection, title: Option<&str>) -> AppResult<Sessi
 }
 
 pub fn get_session(conn: &Connection, id: &str) -> AppResult<SessionDto> {
-    let row = conn
-        .query_row(
-            "SELECT s.id, s.title, s.model_id, s.status, s.parent_session_id, s.compacted_into, s.created_at, s.updated_at,
-                    (SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id),
-                    (SELECT p.content FROM messages m JOIN parts p ON p.message_id = m.id
-                     WHERE m.session_id = s.id AND p.kind = 'text' AND m.role IN ('user','assistant')
-                     ORDER BY m.created_at DESC, p.seq DESC LIMIT 1)
-             FROM sessions s WHERE s.id = ?1",
-            params![id],
-            map_session_row,
-        )
-        .optional()?;
+    let sql = format!(
+        "SELECT s.id, s.title, s.model_id, s.status, s.parent_session_id, s.compacted_into, s.created_at, s.updated_at,
+                (SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id),
+                {},
+                s.compact_summary_tokens
+         FROM sessions s WHERE s.id = ?1",
+        LAST_TEXT_SQL
+    );
+    let row = conn.query_row(&sql, params![id], map_session_row).optional()?;
     row.ok_or_else(|| AppError::not_found("Sesi tidak ditemukan."))
 }
 
@@ -81,18 +86,20 @@ fn map_session_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<SessionDto> {
         updated_at: r.get(7)?,
         message_count: r.get(8)?,
         last_message: r.get(9)?,
+        compact_summary_tokens: r.get(10)?,
     })
 }
 
 pub fn list_sessions(conn: &Connection) -> AppResult<Vec<SessionDto>> {
-    let mut stmt = conn.prepare(
+    let sql = format!(
         "SELECT s.id, s.title, s.model_id, s.status, s.parent_session_id, s.compacted_into, s.created_at, s.updated_at,
                 (SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id),
-                (SELECT p.content FROM messages m JOIN parts p ON p.message_id = m.id
-                 WHERE m.session_id = s.id AND p.kind = 'text' AND p.content <> ''
-                 ORDER BY m.created_at DESC, p.seq DESC LIMIT 1)
+                {},
+                s.compact_summary_tokens
          FROM sessions s ORDER BY s.updated_at DESC, s.created_at DESC",
-    )?;
+        LAST_TEXT_SQL
+    );
+    let mut stmt = conn.prepare(&sql)?;
     let rows = stmt
         .query_map([], map_session_row)?
         .collect::<Result<Vec<_>, _>>()?;
@@ -229,6 +236,28 @@ pub fn set_feedback(conn: &Connection, message_id: &str, value: i64) -> AppResul
         return Err(AppError::not_found("Pesan tidak ditemukan."));
     }
     Ok(())
+}
+
+/// Apakah pesan pertama sesi ini adalah konteks ringkasan compact (dari sesi sebelumnya).
+pub fn session_has_compact_summary(conn: &rusqlite::Connection, session_id: &str) -> AppResult<bool> {
+    let ok: i64 = conn
+        .query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM messages m JOIN parts p ON p.message_id = m.id
+                WHERE m.session_id = ?1 AND m.id = (SELECT id FROM messages WHERE session_id = ?1 ORDER BY created_at ASC, rowid ASC LIMIT 1)
+                  AND p.tool_status = 'compact'
+             )",
+            params![session_id],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    Ok(ok != 0)
+}
+
+/// Tandai pesan ringkasan compact (kalau ada) sebagai konteks, bukan pesan pengguna biasa.
+#[allow(dead_code)]
+pub fn is_compact_summary_part(tool_name: Option<&str>, tool_status: Option<&str>) -> bool {
+    tool_name == Some(crate::chat::compact::COMPACT_MARKER) || tool_status == Some("compact")
 }
 
 pub fn insert_message(conn: &Connection, session_id: &str, role: &str, id: &str) -> AppResult<()> {

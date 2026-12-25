@@ -59,6 +59,7 @@ pub fn load_history(conn: &Connection, session_id: &str) -> AppResult<Vec<Histor
             .query_map(params![mid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
             .collect::<Result<Vec<_>, _>>()?;
 
+        // Pesan pertama sesi lanjutan dikirim runner sebagai system tambahan, bukan sebagai giliran user.
         if role == "user" {
             let text: Vec<&str> = parts
                 .iter()

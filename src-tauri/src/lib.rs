@@ -16,6 +16,8 @@ mod tests;
 mod tests_stream;
 #[cfg(test)]
 mod tests_tools;
+#[cfg(test)]
+mod tests_compact;
 
 use chat::commands::{Approvals, Processes};
 use chat::runner::ChatRuntime;
@@ -80,6 +82,8 @@ pub fn run() {
             chat::commands::chat_send,
             chat::commands::chat_stop,
             chat::commands::chat_edit_user,
+            chat::commands::context_get,
+            chat::commands::compact_run,
             chat::commands::tool_approve,
             chat::commands::activity_list,
             chat::commands::activity_clear,

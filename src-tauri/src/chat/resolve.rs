@@ -64,15 +64,18 @@ pub fn resolve_model(db: &Db, model_pk: &str) -> AppResult<ResolvedModel> {
 
 /// Model default global: model default dari provider yang paling awal dibuat.
 pub fn first_default_model_pk(db: &Db) -> AppResult<Option<String>> {
-    db.with(|conn| {
-        let pk: Option<String> = conn
-            .query_row(
-                "SELECT m.id FROM models m JOIN providers p ON p.id = m.provider_id
-                 WHERE m.is_default = 1 ORDER BY p.created_at ASC, m.created_at ASC LIMIT 1",
-                [],
-                |r| r.get(0),
-            )
-            .optional()?;
-        Ok(pk)
-    })
+    db.with(|conn| first_default_model_pk_conn(conn))
+}
+
+/// Versi yang menerima koneksi (dipakai di dalam `db.with` agar tidak deadlock).
+pub fn first_default_model_pk_conn(conn: &rusqlite::Connection) -> AppResult<Option<String>> {
+    let pk: Option<String> = conn
+        .query_row(
+            "SELECT m.id FROM models m JOIN providers p ON p.id = m.provider_id
+             WHERE m.is_default = 1 ORDER BY p.created_at ASC, m.created_at ASC LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(pk)
 }

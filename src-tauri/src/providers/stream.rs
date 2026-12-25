@@ -287,7 +287,7 @@ async fn send_stream(
 }
 
 /// Ambil potongan berikutnya dari body response. Mengembalikan None di akhir stream.
-async fn next_chunk(resp: &mut reqwest::Response, cancel: &AtomicBool) -> AppResult<Option<String>> {
+pub(crate) async fn next_chunk(resp: &mut reqwest::Response, cancel: &AtomicBool) -> AppResult<Option<String>> {
     loop {
         if cancelled(cancel) {
             return Ok(None);

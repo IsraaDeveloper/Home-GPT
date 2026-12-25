@@ -148,6 +148,32 @@ export interface ApprovalRequest {
   target: string;
 }
 
+export interface ContextStatus {
+  used: number;
+  total: number;
+  reservedOutput: number;
+  /** "estimate" (tokenizer lokal) atau "usage" (angka asli dari provider). */
+  source: string;
+  blocked: boolean;
+  percent: number;
+  lastActualInput: number | null;
+  modelId: string | null;
+  encoding: string;
+  messageCount: number;
+  summaryTokens: number | null;
+}
+
+export interface CompactAck {
+  oldSessionId: string;
+  newSessionId: string;
+  summaryTokens: number;
+  steps: number;
+}
+
+/** Penanda pesan pertama sesi lanjutan yang berisi ringkasan compact. */
+export const COMPACT_PART_STATUS = "compact";
+export const COMPACT_PART_NAME = "__compact_summary__";
+
 /** Format angka dengan pemisah ribuan Indonesia: 128000 -> "128.000". */
 export function formatNumber(n: number): string {
   return n.toLocaleString("id-ID");

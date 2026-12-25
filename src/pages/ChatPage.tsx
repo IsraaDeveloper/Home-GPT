@@ -3,18 +3,20 @@ import {
   ArrowDown,
   CaretDown,
   Check,
+  CircleNotch,
   FolderOpen,
   Plus,
   Warning,
   X,
 } from "@phosphor-icons/react";
-import { listenApprovals, listenChat } from "../lib/chatIpc";
+import { listenApprovals, listenChat, listenCompacted, listenContext } from "../lib/chatIpc";
 import { modelsSetDefault, settingsGet } from "../lib/ipc";
 import { formatTokensShort } from "../lib/types";
 import { pickDefaultModel, useProviders } from "../stores/providers";
 import { Composer } from "../components/chat/Composer";
 import { TodoPanel } from "../components/chat/TodoPanel";
 import { ApprovalDialog } from "../components/chat/ApprovalDialog";
+import { ContextBlockedBanner, ContextMeter } from "../components/chat/ContextMeter";
 import { useChat } from "../stores/chat";
 import { useUi } from "../stores/ui";
 
@@ -38,12 +40,17 @@ export function ChatPage() {
   const error = useChat((s) => s.error);
   const todos = useChat((s) => s.todos);
   const approvals = useChat((s) => s.approvals);
+  const context = useChat((s) => s.context);
+  const compacting = useChat((s) => s.compacting);
   const loadSessions = useChat((s) => s.loadSessions);
   const chooseModel = useChat((s) => s.chooseModel);
   const stop = useChat((s) => s.stop);
   const dismissError = useChat((s) => s.dismissError);
 
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [ctxOpen, setCtxOpen] = useState(false);
+  /** Banner konteks penuh bisa disembunyikan sementara ("Nanti") sampai user mencoba kirim lagi. */
+  const [bannerDismissed, setBannerDismissed] = useState(false);
   const [workDir, setWorkDir] = useState<string | null>(null);
   const [atBottom, setAtBottom] = useState(true);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -60,6 +67,8 @@ export function ChatPage() {
   })();
 
   const streamingHere = Boolean(stream && stream.sessionId === activeSessionId);
+  const archived = activeSession?.status === "archived";
+  const contextBlocked = Boolean(context?.blocked) && !archived;
 
   /* --------------------------- Event stream sekali -------------------------- */
   // Pendaftaran idempoten terhadap StrictMode: setiap pemasangan punya flag `cancelled`
@@ -95,12 +104,35 @@ export function ChatPage() {
         void st.openSession(st.sessions[0].id);
       }
     });
+    let disposeCtx: (() => void) | undefined;
+    let disposeCompacted: (() => void) | undefined;
+    void listenContext((e) => useChat.getState().onContextUpdate(e)).then((fn) => {
+      if (cancelled) fn();
+      else disposeCtx = fn;
+    });
+    void listenCompacted((e) => useChat.getState().onCompacted(e)).then((fn) => {
+      if (cancelled) fn();
+      else disposeCompacted = fn;
+    });
     return () => {
       cancelled = true;
       dispose?.();
       disposeApprovals?.();
+      disposeCtx?.();
+      disposeCompacted?.();
     };
   }, [loadSessions]);
+
+  // Sembunyikan banner "penuh" lagi saat konteks turun di bawah 100% (mis. setelah compact).
+  useEffect(() => {
+    if (context && !context.blocked) setBannerDismissed(false);
+  }, [context]);
+
+  // Tutup popover meter saat pindah sesi atau setelah compact selesai.
+  const compactTick = useChat((s) => s.compactTick);
+  useEffect(() => {
+    setCtxOpen(false);
+  }, [activeSessionId, compactTick]);
 
   useEffect(() => {
     settingsGet("work_dir")
@@ -254,9 +286,22 @@ export function ChatPage() {
 
         <div className="flex-1" />
 
+        <ContextMeter
+          context={context}
+          compacting={compacting}
+          open={ctxOpen}
+          archived={archived}
+          onToggle={() => setCtxOpen((o) => !o)}
+          onCompact={() => {
+            setCtxOpen(false);
+            void useChat.getState().compact();
+          }}
+        />
+        {ctxOpen && <div className="fixed inset-0 z-10" onClick={() => setCtxOpen(false)} />}
+
         <button
           type="button"
-          className="btn btn-ghost h-8 min-w-0 max-w-[320px] gap-1.5 px-2"
+          className="btn btn-ghost h-8 min-w-0 max-w-[280px] gap-1.5 px-2"
           onClick={() => {
             useUi.getState().setSettingsIntent("work-dir");
             setView("settings");
@@ -346,16 +391,45 @@ export function ChatPage() {
         </div>
       )}
 
+      {/* Banner konteks penuh: input diblokir sampai user melakukan compact (sesi arsip tidak relevan) */}
+      {context?.blocked && !archived && !bannerDismissed && !compacting && (
+        <ContextBlockedBanner
+          context={context}
+          compacting={compacting}
+          onCompact={() => {
+            setCtxOpen(false);
+            setBannerDismissed(true);
+            void useChat.getState().compact();
+          }}
+          onDismiss={() => setBannerDismissed(true)}
+        />
+      )}
+      {compacting && (
+        <div className="mx-auto w-full max-w-[760px] px-6 pb-2">
+          <div className="flex items-center gap-2 rounded-md border border-line bg-surface-1 px-3 py-2.5 text-[13px] text-text-2">
+            <CircleNotch size={15} className="spin shrink-0 text-accent-text" />
+            Merangkum percakapan dan menyiapkan sesi lanjutan…
+          </div>
+        </div>
+      )}
+
       {/* Daftar tugas + composer */}
       <div className="shrink-0 px-6">
         <TodoPanel todos={todos} />
       </div>
       <Composer
-        disabled={activeSession?.status === "archived"}
-        disabledHint="Sesi ini diarsipkan. Mulai percakapan baru untuk mengirim pesan."
+        disabled={archived || contextBlocked}
+        disabledHint={
+          archived
+            ? "Sesi ini diarsipkan. Mulai percakapan baru untuk mengirim pesan."
+            : "Context penuh. Klik Compact konteks untuk melanjutkan di sesi baru."
+        }
         streaming={streamingHere}
         onStop={() => void stop()}
-        onSend={(text) => void useChat.getState().send(text)}
+        onSend={(text) => {
+          setBannerDismissed(false);
+          void useChat.getState().send(text);
+        }}
       />
 
       {/* Dialog izin tool (pojok kanan bawah, bertumpuk bila lebih dari satu) */}
