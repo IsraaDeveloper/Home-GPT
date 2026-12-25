@@ -92,6 +92,17 @@ export const defaultWorkDir = () => call<string | null>("default_work_dir");
 export const settingsGet = (key: string) => call<string | null>("settings_get", { key });
 export const settingsSet = (key: string, value: string) => call<void>("settings_set", { key, value });
 
+/** Buka URL di browser default. Hanya http/https yang diteruskan. */
+export async function openExternal(url: string): Promise<void> {
+  if (!/^https?:\/\//i.test(url)) return;
+  try {
+    const mod = await import("@tauri-apps/plugin-opener");
+    await mod.openUrl(url);
+  } catch {
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+}
+
 /** Buka dialog pilih folder native. Mengembalikan null jika dibatalkan. */
 export async function pickFolder(title: string, defaultPath?: string | null): Promise<string | null> {
   if (!isTauri()) return null;

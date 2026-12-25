@@ -1,0 +1,451 @@
+/* --------------------------------------------------------------------------
+   Chat: thread, pesan, markdown, composer, sidebar sesi
+   Semua warna lewat token. Tanpa box-shadow berwarna, tanpa gradien.
+   -------------------------------------------------------------------------- */
+
+/* Layout thread */
+.msg {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.msg-role {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+.msg-body {
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+/* Pesan user: blok datar, rata kiri, tanpa bubble bulat */
+.msg-user .msg-body {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  padding: 9px 12px;
+  white-space: pre-wrap;
+}
+
+.msg-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.msg-edit-area {
+  width: 100%;
+  resize: vertical;
+  background: var(--surface-2);
+  border: 1px solid var(--accent);
+  border-radius: var(--r-md);
+  padding: 9px 12px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--text);
+}
+
+.msg-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 24px;
+  opacity: 0;
+  transition: opacity var(--t-base) var(--ease);
+}
+
+.msg:hover .msg-actions,
+.msg:focus-within .msg-actions {
+  opacity: 1;
+}
+
+/* Selama streaming, aksi assistant disembunyikan; aksi user tetap perlu hover */
+.msg-assistant .msg-actions {
+  margin-top: 2px;
+}
+
+.msg-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--r-sm);
+  color: var(--text-3);
+  transition:
+    background-color var(--t-base) var(--ease),
+    color var(--t-base) var(--ease);
+}
+
+.msg-action:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.msg-action[data-active="true"] {
+  color: var(--accent-text);
+}
+
+.msg-waiting,
+.msg-empty {
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+/* Caret streaming: elemen statis kecil yang berkedip pelan, dihormati reduced-motion */
+.stream-cursor {
+  display: inline-block;
+  width: 6px;
+  height: 14px;
+  margin-left: 2px;
+  vertical-align: -2px;
+  background: var(--text-2);
+  animation: blink 1s steps(2, start) infinite;
+}
+
+@keyframes blink {
+  to {
+    visibility: hidden;
+  }
+}
+
+/* Thinking model */
+.md-thinking {
+  border-left: 2px solid var(--line-strong);
+  padding-left: 10px;
+  margin-bottom: 2px;
+}
+
+.md-thinking > summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--text-3);
+  list-style: none;
+  user-select: none;
+}
+
+.md-thinking > summary::before {
+  content: "▸ ";
+}
+
+.md-thinking[open] > summary::before {
+  content: "▾ ";
+}
+
+.md-thinking > summary:hover {
+  color: var(--text-2);
+}
+
+.md-thinking > .md {
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+/* --------------------------------------------------------------------------
+   Markdown
+   -------------------------------------------------------------------------- */
+
+.md > :first-child {
+  margin-top: 0;
+}
+
+.md > :last-child {
+  margin-bottom: 0;
+}
+
+.md p {
+  margin: 0 0 10px;
+}
+
+.md h1,
+.md h2,
+.md h3,
+.md h4 {
+  margin: 18px 0 8px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text);
+}
+
+.md h1 {
+  font-size: 20px;
+}
+
+.md h2 {
+  font-size: 17px;
+}
+
+.md h3 {
+  font-size: 15px;
+}
+
+.md h4 {
+  font-size: 14px;
+}
+
+.md ul,
+.md ol {
+  margin: 0 0 10px;
+  padding-left: 22px;
+}
+
+.md ul {
+  list-style: disc;
+}
+
+.md ol {
+  list-style: decimal;
+}
+
+.md li {
+  margin: 3px 0;
+}
+
+.md li::marker {
+  color: var(--text-3);
+}
+
+.md li > p {
+  margin: 0;
+}
+
+.md a {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.md a:hover {
+  color: var(--text);
+}
+
+.md strong {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.md hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 16px 0;
+}
+
+.md blockquote {
+  margin: 0 0 10px;
+  padding-left: 12px;
+  border-left: 2px solid var(--line-strong);
+  color: var(--text-2);
+}
+
+/* Inline code */
+.md :not(pre) > code {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  padding: 1px 5px;
+  color: var(--text);
+}
+
+/* Blok kode: header (bahasa + salin) lalu pre */
+.md-code {
+  margin: 0 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+  overflow: hidden;
+}
+
+.md-code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 30px;
+  padding: 0 6px 0 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+.md-code-lang {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+.md-code-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: var(--r-sm);
+  font-size: 12px;
+  color: var(--text-2);
+  transition:
+    background-color var(--t-base) var(--ease),
+    color var(--t-base) var(--ease);
+}
+
+.md-code-copy:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.md-code pre {
+  margin: 0;
+  padding: 10px 12px;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--text);
+  user-select: text;
+}
+
+.md-code pre code {
+  font-family: inherit;
+  background: none;
+  padding: 0;
+  border: 0;
+}
+
+/* Tabel */
+.md-table-wrap {
+  margin: 0 0 12px;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+
+.md table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.md th,
+.md td {
+  padding: 6px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+
+.md th {
+  font-weight: 600;
+  color: var(--text);
+  background: var(--surface-2);
+}
+
+.md tr:last-child td {
+  border-bottom: 0;
+}
+
+/* Task list GFM */
+.md input[type="checkbox"] {
+  margin-right: 6px;
+  accent-color: var(--accent);
+}
+
+/* --------------------------------------------------------------------------
+   Syntax highlight (highlight.js token classes) — tema hangat, kontras cukup
+   -------------------------------------------------------------------------- */
+
+.hljs-comment,
+.hljs-quote {
+  color: #7d7d86;
+  font-style: italic;
+}
+
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal,
+.hljs-section,
+.hljs-doctag,
+.hljs-type,
+.hljs-name,
+.hljs-strong {
+  color: #e08b55;
+}
+
+.hljs-string,
+.hljs-regexp,
+.hljs-addition,
+.hljs-attribute,
+.hljs-meta .hljs-string {
+  color: #a3b77a;
+}
+
+.hljs-number,
+.hljs-symbol,
+.hljs-bullet,
+.hljs-variable,
+.hljs-template-variable,
+.hljs-link,
+.hljs-selector-attr,
+.hljs-selector-pseudo {
+  color: #d9b26a;
+}
+
+.hljs-title,
+.hljs-title.function_,
+.hljs-title.class_ {
+  color: #8fb8c9;
+}
+
+.hljs-built_in,
+.hljs-attr,
+.hljs-property,
+.hljs-params {
+  color: #c9b8e8;
+}
+
+.hljs-meta,
+.hljs-tag {
+  color: #9a9aa3;
+}
+
+.hljs-deletion {
+  color: #d9564b;
+}
+
+.hljs-emphasis {
+  font-style: italic;
+}
+
+/* --------------------------------------------------------------------------
+   Composer & sidebar sesi
+   -------------------------------------------------------------------------- */
+
+/* Kotak tulis: fokus ditandai oleh border pembungkus, textarea tidak menggambar outline ganda */
+.composer-box textarea,
+.composer-box textarea:focus-visible {
+  outline: none;
+}
+
+.composer-hint {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+/* Tombol opsi sesi hanya tampil saat hover/fokus; di layar sentuh tetap terlihat */
+@media (hover: none) {
+  .msg-actions,
+  .group .session-menu-btn {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stream-cursor {
+    animation: none;
+  }
+}

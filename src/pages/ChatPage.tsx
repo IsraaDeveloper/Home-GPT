@@ -1,22 +1,91 @@
-import { useEffect, useState } from "react";
-import { ArrowUp, CaretDown, Check, FolderOpen, Plus } from "@phosphor-icons/react";
+﻿import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense } from "react";
+import {
+  ArrowDown,
+  CaretDown,
+  Check,
+  FolderOpen,
+  Plus,
+  Warning,
+  X,
+} from "@phosphor-icons/react";
+import { listenChat } from "../lib/chatIpc";
 import { modelsSetDefault, settingsGet } from "../lib/ipc";
 import { formatTokensShort } from "../lib/types";
 import { pickDefaultModel, useProviders } from "../stores/providers";
+import { Composer } from "../components/chat/Composer";
+import { useChat } from "../stores/chat";
 import { useUi } from "../stores/ui";
 
+// Markdown + highlight.js adalah dependensi terbesar; dimuat saat jawaban pertama tampil.
+const MessageItem = lazy(() => import("../components/chat/MessageItem").then((m) => ({ default: m.MessageItem })));
+
 /**
- * Halaman Chat. M1: pemilih model (grup per provider, model default dipilih) dan
- * folder kerja sudah memakai data nyata. Thread dan streaming hadir di M2.
+ * Halaman Chat. Model mengikuti sesi aktif (fallback model default), thread
+ * di-stream dari event backend, composer bisa kirim / stop saat stream.
  */
 export function ChatPage() {
   const providers = useProviders((s) => s.providers);
-  const refresh = useProviders((s) => s.refresh);
+  const refreshProviders = useProviders((s) => s.refresh);
   const setView = useUi((s) => s.setView);
+
+  const sessions = useChat((s) => s.sessions);
+  const activeSessionId = useChat((s) => s.activeSessionId);
+  const messages = useChat((s) => s.messages);
+  const messagesLoading = useChat((s) => s.messagesLoading);
+  const stream = useChat((s) => s.stream);
+  const error = useChat((s) => s.error);
+  const loadSessions = useChat((s) => s.loadSessions);
+  const chooseModel = useChat((s) => s.chooseModel);
+  const stop = useChat((s) => s.stop);
+  const dismissError = useChat((s) => s.dismissError);
+
   const [pickerOpen, setPickerOpen] = useState(false);
   const [workDir, setWorkDir] = useState<string | null>(null);
+  const [atBottom, setAtBottom] = useState(true);
+  const scrollRef = useRef<HTMLDivElement>(null);
 
-  const selected = pickDefaultModel(providers);
+  const activeSession = sessions.find((s) => s.id === activeSessionId) ?? null;
+  const defaultModel = pickDefaultModel(providers);
+  const sessionModelPk = activeSession?.modelId ?? defaultModel?.model.id ?? null;
+  const selectedModel = (() => {
+    for (const p of providers) {
+      const m = p.models.find((x) => x.id === sessionModelPk);
+      if (m) return { provider: p, model: m };
+    }
+    return defaultModel;
+  })();
+
+  const streamingHere = Boolean(stream && stream.sessionId === activeSessionId);
+
+  /* --------------------------- Event stream sekali -------------------------- */
+  // Pendaftaran harus idempoten terhadap StrictMode (effect dijalankan dua kali di dev):
+  // setiap pemasangan punya flag `cancelled` sendiri dan listener dilepas di cleanup,
+  // termasuk bila cleanup terjadi sebelum listenChat selesai (promise resolve belakangan).
+  useEffect(() => {
+    let cancelled = false;
+    let dispose: (() => void) | undefined;
+    void listenChat({
+      onStart: useChat.getState().onStart,
+      onDelta: (e) => useChat.getState().onDelta(e, "text"),
+      onReasoning: (e) => useChat.getState().onDelta(e, "reasoning"),
+      onDone: useChat.getState().onDone,
+      onError: useChat.getState().onError,
+    }).then((fn) => {
+      if (cancelled) fn();
+      else dispose = fn;
+    });
+    void loadSessions().then(() => {
+      const st = useChat.getState();
+      if (!st.activeSessionId && st.sessions.length > 0) {
+        void st.openSession(st.sessions[0].id);
+      }
+    });
+    return () => {
+      cancelled = true;
+      dispose?.();
+    };
+  }, [loadSessions]);
 
   useEffect(() => {
     settingsGet("work_dir")
@@ -33,8 +102,31 @@ export function ChatPage() {
     return () => document.removeEventListener("keydown", onKey);
   }, [pickerOpen]);
 
-  // Tanpa model, satu-satunya langkah berguna adalah menambah provider.
-  if (!selected) {
+  /* ------------------------------- Scroll ---------------------------------- */
+  const scrollToBottom = useCallback(() => {
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, []);
+
+  useLayoutEffect(() => {
+    if (atBottom) scrollToBottom();
+  }, [messages, atBottom, scrollToBottom]);
+
+  // Saat pindah sesi, langsung ke bawah.
+  useLayoutEffect(() => {
+    setAtBottom(true);
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [activeSessionId]);
+
+  const onScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    setAtBottom(nearBottom);
+  };
+
+  if (!selectedModel) {
     const addProvider = () => {
       useUi.getState().setSettingsIntent("add-provider");
       setView("settings");
@@ -59,9 +151,16 @@ export function ChatPage() {
   }
 
   const choose = async (modelPk: string) => {
-    await modelsSetDefault(modelPk).catch(() => undefined);
-    await refresh();
     setPickerOpen(false);
+    try {
+      await modelsSetDefault(modelPk);
+      await refreshProviders();
+      if (activeSessionId) {
+        await chooseModel(modelPk);
+      }
+    } catch {
+      // pilihan gagal: header tetap menampilkan model sebelumnya
+    }
   };
 
   return (
@@ -77,10 +176,14 @@ export function ChatPage() {
           title="Pilih model untuk percakapan ini"
         >
           <span className="max-w-[260px] truncate text-[13px] font-medium">
-            {selected.model.displayName}
+            {selectedModel.model.displayName}
           </span>
           <CaretDown size={12} className="text-text-3" />
         </button>
+
+        {activeSession?.status === "archived" && (
+          <span className="text-[12px] text-text-3">Diarsipkan</span>
+        )}
 
         {pickerOpen && (
           <>
@@ -97,7 +200,7 @@ export function ChatPage() {
                     <span className="mono text-[12px] text-text-3">{p.baseUrl.replace(/^https?:\/\//, "")}</span>
                   </div>
                   {p.models.map((m) => {
-                    const active = selected.model.id === m.id;
+                    const active = selectedModel.model.id === m.id;
                     return (
                       <button
                         key={m.id}
@@ -110,7 +213,7 @@ export function ChatPage() {
                         <span className="flex min-w-0 flex-col items-start">
                           <span className="max-w-[250px] truncate text-[13px] text-text">{m.displayName}</span>
                           <span className="text-[12px] text-text-3">
-                            {formatTokensShort(m.contextWindow)} context · {formatTokensShort(m.maxOutput)} output
+                            {formatTokensShort(m.contextWindow)} context Â· {formatTokensShort(m.maxOutput)} output
                           </span>
                         </span>
                         {active && <Check size={14} className="shrink-0 text-accent-text" />}
@@ -149,39 +252,89 @@ export function ChatPage() {
       </div>
 
       {/* Area pesan */}
-      <div className="flex flex-1 items-center justify-center overflow-y-auto px-6">
-        <div className="w-full max-w-[640px]">
-          <h1 className="text-[20px] font-semibold leading-snug text-text">Mulai percakapan baru</h1>
-          <p className="mt-2 max-w-[52ch] text-[14px] leading-relaxed text-text-2">
-            Tulis pertanyaan, tempel kode, atau minta HomeGPT membaca file di folder kerja. Jawaban
-            akan muncul di sini.
-          </p>
+      {messages.length === 0 && !messagesLoading ? (
+        <div className="flex flex-1 items-center justify-center overflow-y-auto px-6">
+          <div className="w-full max-w-[640px]">
+            <h1 className="text-[20px] font-semibold leading-snug text-text">Mulai percakapan baru</h1>
+            <p className="mt-2 max-w-[52ch] text-[14px] leading-relaxed text-text-2">
+              Tulis pertanyaan, tempel kode, atau minta penjelasan. Jawaban muncul di sini dan bisa
+              memakai Markdown lengkap dengan blok kode.
+            </p>
+            <p className="mt-4 text-[12px] text-text-3">
+              Model aktif: <span className="text-text-2">{selectedModel.model.displayName}</span> Â·{" "}
+              <span className="mono">{formatTokensShort(selectedModel.model.contextWindow)}</span> context
+            </p>
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="relative min-h-0 flex-1">
+          <div ref={scrollRef} onScroll={onScroll} className="h-full overflow-y-auto">
+            <div className="mx-auto flex w-full max-w-[760px] flex-col gap-6 px-6 py-6">
+              {messages.map((m) => (
+                <Suspense key={m.id} fallback={<p className="msg-waiting">Memuat pesan…</p>}>
+                  <MessageItem
+                    message={m}
+                    streaming={Boolean(stream && stream.messageId === m.id)}
+                    onRegenerate={() => void useChat.getState().regenerate(m.id)}
+                    onEdit={(text) => void useChat.getState().editUser(m.id, text)}
+                    onFeedback={(v) => void useChat.getState().feedback(m.id, v)}
+                  />
+                </Suspense>
+              ))}
+              {streamingHere && stream && messages.every((m) => m.id !== stream.messageId) && (
+                <div className="msg msg-assistant">
+                  <div className="msg-role">HomeGPT</div>
+                  <p className="msg-waiting">Menunggu jawabanâ€¦</p>
+                </div>
+              )}
+            </div>
+          </div>
 
-      {/* Composer (aktif di M2) */}
-      <div className="shrink-0 px-6 pb-4">
-        <div className="mx-auto w-full max-w-[760px] rounded-md border border-line bg-surface-1">
-          <textarea
-            rows={2}
-            disabled
-            placeholder="Pengiriman pesan aktif di tahap berikutnya"
-            className="block w-full resize-none bg-transparent px-3 pt-2.5 text-[14px] leading-relaxed text-text outline-none placeholder:text-text-3 disabled:cursor-default"
-          />
-          <div className="flex items-center justify-between px-2 pb-2">
-            <span className="mono pl-1 text-[12px] text-text-3">0 / 0 token</span>
+          {!atBottom && (
             <button
               type="button"
-              className="btn btn-primary btn-icon h-8 w-8"
-              disabled
-              title="Kirim"
-              aria-label="Kirim"
+              className="btn btn-secondary absolute bottom-3 left-1/2 h-8 -translate-x-1/2 px-3 text-[12px]"
+              onClick={() => {
+                setAtBottom(true);
+                scrollToBottom();
+              }}
             >
-              <ArrowUp size={16} weight="bold" />
+              <ArrowDown size={13} />
+              Ke pesan terbaru
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Error di bawah thread */}
+      {error && (
+        <div className="mx-auto w-full max-w-[760px] px-6 pb-2">
+          <div className="flex items-start gap-2 rounded-sm border border-err/40 bg-err-soft px-3 py-2 text-[13px] leading-snug text-text">
+            <Warning size={15} className="mt-0.5 shrink-0 text-err" />
+            <span className="selectable min-w-0 flex-1">{error.message}</span>
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon h-6 w-6 shrink-0"
+              onClick={dismissError}
+              aria-label="Tutup pesan error"
+              title="Tutup"
+            >
+              <X size={13} />
             </button>
           </div>
         </div>
-      </div>
+      )}
+
+      {/* Compositor */}
+      <Composer
+        // Tanpa sesi aktif, mengetik dan mengirim akan otomatis membuat sesi baru.
+        disabled={activeSession?.status === "archived"}
+        disabledHint="Sesi ini diarsipkan. Mulai percakapan baru untuk mengirim pesan."
+        streaming={streamingHere}
+        onStop={() => void stop()}
+        onSend={(text) => void useChat.getState().send(text)}
+      />
     </section>
   );
 }
+

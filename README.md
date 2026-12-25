@@ -10,7 +10,9 @@ OpenAI-compatible atau Anthropic. Lihat [plan.md](plan.md) untuk rencana lengkap
 - [x] **M1** — SQLite (`%APPDATA%\homegpt\homegpt.db`, migrasi berversi), API key terenkripsi
       Windows DPAPI, CRUD multi-provider & model, normalisasi base URL, tes koneksi, ambil daftar
       model, onboarding, pengaturan provider, pemilih model di Chat.
-- [ ] M2 — Chat core
+- [x] **M2** — Chat core: sesi (buat, ubah judul, hapus, pindah), streaming SSE dua protokol
+      (OpenAI-compatible & Anthropic, reasoning + usage), Markdown GFM + highlight kode + tombol
+      salin, pemilih model per sesi, Stop, Ulangi, edit pesan user, feedback 👍/👎.
 - [ ] M3 — Agent tools
 - [ ] M4 — Context & compact
 - [ ] M5 — Memory & profil
@@ -39,20 +41,24 @@ Backend Rust bisa di-cek terpisah dengan `cargo build` di folder `src-tauri`.
 src/                    Frontend React (halaman, komponen, store, style)
   styles/tokens.css     Token desain: warna, radius, elevasi, tipografi, motion
   styles/app.css        Base + komponen dasar (btn, input, tab, row)
-  components/           Titlebar, Rail, Sidebar, Logo, providers/ProviderForm
+  components/           Titlebar, Rail, Sidebar (sesi), Logo, providers/ProviderForm
+  components/chat/      Composer, MessageItem, Markdown (lazy chunk)
   pages/                OnboardingPage, ChatPage, SettingsPage, MemoryPage, ActivityPage
   pages/settings/       ProvidersTab, WorkDirSection
-  lib/ipc.ts            Pembungkus invoke Tauri yang aman di browser + error IpcError
+  lib/ipc.ts            Pembungkus invoke Tauri aman-browser + IpcError
+  lib/chatIpc.ts        Command sesi/pesan + listener event chat
   lib/types.ts          Tipe DTO dari backend (camelCase)
-  stores/               providers (boot/refresh), ui (view, sidebar, intent)
+  stores/               providers (boot/refresh), chat (sesi, pesan, stream), ui
 src-tauri/              Backend Rust
-  src/lib.rs            Setup builder, state Db + HttpState, daftar command
+  src/lib.rs            Setup builder, state Db + HttpState + ChatRuntime, daftar command
   src/commands.rs       Command provider/model, settings, folder default
-  src/db/               Koneksi, migrasi (0001_init.sql)
-  src/providers/        types + validasi, normalisasi URL, HTTP (tes koneksi, daftar model), store
+  src/db/               Koneksi, migrasi (0001_init, 0002_chat)
+  src/providers/        types, URL, HTTP, SSE decoder, dialect (body + akumulator), stream
+  src/chat/             store (sesi/pesan/riwayat), resolve (model+key), runner (giliran), commands
   src/vault.rs          Enkripsi API key (DPAPI Windows)
   src/window.rs         Command window_action (minimize, maximize, close)
-  src/tests.rs          Tes integrasi backend (vault, CRUD, cascade, validasi)
+  src/tests.rs          Tes backend (vault, CRUD, cascade, validasi)
+  src/tests_stream.rs   Tes streaming SSE end-to-end ke server lokal (OpenAI, Anthropic, cancel)
 assets/icon.png         Sumber icon (512px)
 plan.md                 Rencana arsitektur, desain, milestone
 ```
@@ -66,7 +72,7 @@ plan.md                 Rencana arsitektur, desain, milestone
 ## Tes
 
 ```powershell
-cd src-tauri; cargo test      # 15 tes: URL, error provider, vault/DPAPI, CRUD, cascade
+cd src-tauri; cargo test      # 36 tes: URL, error provider, vault, CRUD, SSE, dialect, stream, store chat
 npm run build                 # tsc --noEmit + vite build
 ```
 

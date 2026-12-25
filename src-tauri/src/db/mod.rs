@@ -31,7 +31,10 @@ pub fn default_db_path() -> PathBuf {
     base.join("homegpt").join("homegpt.db")
 }
 
-const MIGRATIONS: &[&str] = &[include_str!("migrations/0001_init.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("migrations/0001_init.sql"),
+    include_str!("migrations/0002_chat.sql"),
+];
 
 pub fn migrate(conn: &Connection) -> AppResult<()> {
     conn.execute_batch(

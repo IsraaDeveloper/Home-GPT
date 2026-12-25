@@ -2,6 +2,7 @@ use std::sync::Mutex;
 
 use serde::Serialize;
 
+mod chat;
 mod commands;
 mod db;
 mod error;
@@ -10,7 +11,10 @@ mod vault;
 mod window;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_stream;
 
+use chat::runner::ChatRuntime;
 use commands::HttpState;
 use db::Db;
 
@@ -42,8 +46,10 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .manage(db)
         .manage(HttpState(Mutex::new(None)))
+        .manage(ChatRuntime::default())
         .invoke_handler(tauri::generate_handler![
             app_info,
             window::window_action,
@@ -57,6 +63,16 @@ pub fn run() {
             commands::default_work_dir,
             commands::settings_get,
             commands::settings_set,
+            chat::commands::sessions_list,
+            chat::commands::session_create,
+            chat::commands::session_rename,
+            chat::commands::session_delete,
+            chat::commands::session_set_model,
+            chat::commands::messages_list,
+            chat::commands::message_feedback,
+            chat::commands::chat_send,
+            chat::commands::chat_stop,
+            chat::commands::chat_edit_user,
         ])
         .run(tauri::generate_context!())
         .expect("gagal menjalankan HomeGPT");

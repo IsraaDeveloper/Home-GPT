@@ -77,6 +77,53 @@ export const PROTOCOL_LABEL: Record<Protocol, string> = {
   anthropic: "Anthropic",
 };
 
+/* --------------------------------- Chat ----------------------------------- */
+
+export interface SessionDto {
+  id: string;
+  title: string;
+  modelId: string | null;
+  status: "active" | "archived";
+  parentSessionId: string | null;
+  compactedInto: string | null;
+  createdAt: string;
+  updatedAt: string;
+  messageCount: number;
+  lastMessage: string | null;
+}
+
+export interface PartDto {
+  id: string;
+  kind: "text" | "reasoning" | "tool_call" | "tool_result";
+  content: string;
+  toolCallId: string | null;
+  toolName: string | null;
+  toolStatus: string | null;
+}
+
+export interface ChatMessageDto {
+  id: string;
+  sessionId: string;
+  role: "user" | "assistant";
+  createdAt: string;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  feedback: number | null;
+  parts: PartDto[];
+}
+
+export interface SendInput {
+  sessionId: string;
+  text?: string;
+  regenerateFrom?: string | null;
+}
+
+export interface SendAck {
+  sessionId: string;
+  userMessageId: string | null;
+  assistantMessageId: string;
+}
+
 /** Format angka dengan pemisah ribuan Indonesia: 128000 -> "128.000". */
 export function formatNumber(n: number): string {
   return n.toLocaleString("id-ID");
