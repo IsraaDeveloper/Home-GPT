@@ -105,6 +105,20 @@ export const profileSet = (body: string, reason?: string | null) =>
 export const profileVersions = () => call<ProfileVersionDto[]>("profile_versions");
 export const profileRollback = (versionId: number) => call<ProfileDto>("profile_rollback", { versionId });
 
+/* ---------------------------------- Data ---------------------------------- */
+
+export interface DataImportResult {
+  providersAdded: number;
+  sessionsAdded: number;
+  messagesAdded: number;
+  memoriesAdded: number;
+  profileImported: boolean;
+}
+
+export const dataExportFile = (path: string) => call<string>("data_export_file", { path });
+export const dataImportFile = (path: string) => call<DataImportResult>("data_import_file", { path });
+export const dataReset = (scope: "conversations" | "memory" | "all") => call<{ ok: boolean }>("data_reset", { scope });
+
 /* --------------------------------- Settings -------------------------------- */
 
 export const settingsGet = (key: string) => call<string | null>("settings_get", { key });

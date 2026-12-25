@@ -648,12 +648,14 @@ export function ConfirmDialog({
   title,
   body,
   confirmLabel,
+  danger,
   onConfirm,
   onCancel,
 }: {
   title: string;
   body: string;
   confirmLabel: string;
+  danger?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -687,7 +689,7 @@ export function ConfirmDialog({
           <button type="button" className="btn btn-ghost" onClick={onCancel} autoFocus>
             Batal
           </button>
-          <button type="button" className="btn btn-danger" onClick={onConfirm}>
+          <button type="button" className={"btn " + (danger ? "btn-danger" : "btn-primary")} onClick={onConfirm}>
             {confirmLabel}
           </button>
         </div>

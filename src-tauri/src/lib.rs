@@ -4,6 +4,7 @@ use serde::Serialize;
 
 mod chat;
 mod commands;
+mod data;
 mod db;
 mod error;
 mod memory;
@@ -99,6 +100,11 @@ pub fn run() {
             memory::commands::profile_versions,
             memory::commands::profile_rollback,
             chat::commands::feedback_evaluate,
+            data::data_export,
+            data::data_export_file,
+            data::data_import,
+            data::data_import_file,
+            data::data_reset,
         ])
         .run(tauri::generate_context!())
         .expect("gagal menjalankan HomeGPT");

@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { Archive, DotsThree, PencilSimple, Plus, Trash } from "@phosphor-icons/react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Archive, DotsThree, MagnifyingGlass, PencilSimple, Plus, Trash } from "@phosphor-icons/react";
 import { ConfirmDialog } from "./providers/ProviderForm";
 import { useChat } from "../stores/chat";
 
@@ -20,7 +20,14 @@ export function Sidebar() {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [toDelete, setToDelete] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
   const menuRef = useRef<HTMLDivElement>(null);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return sessions;
+    return sessions.filter((s) => s.title.toLowerCase().includes(q) || (s.lastMessage ?? "").toLowerCase().includes(q));
+  }, [sessions, query]);
 
   useEffect(() => {
     if (!menuId) return;
@@ -57,7 +64,7 @@ export function Sidebar() {
 
   return (
     <aside className="flex w-[260px] shrink-0 flex-col border-r border-line bg-surface-1">
-      <div className="flex h-11 shrink-0 items-center border-b border-line px-3">
+      <div className="shrink-0 border-b border-line px-3 py-2">
         <button
           type="button"
           className="btn btn-secondary h-8 w-full justify-start gap-2 text-[13px]"
@@ -67,14 +74,27 @@ export function Sidebar() {
           <Plus size={14} />
           Percakapan baru
         </button>
+        <div className="relative mt-2">
+          <MagnifyingGlass size={13} className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-text-3" />
+          <input
+            className="input h-8 w-full"
+            style={{ paddingLeft: 28 }}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Cari percakapan..."
+            aria-label="Cari percakapan"
+          />
+        </div>
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
         {sessions.length === 0 ? (
           <p className="px-1 pt-1 text-[13px] text-text-2">Belum ada percakapan.</p>
+        ) : filtered.length === 0 ? (
+          <p className="px-1 pt-1 text-[13px] text-text-2">Tidak ada percakapan yang cocok.</p>
         ) : (
           <ul className="flex flex-col gap-0.5">
-            {sessions.map((s) => {
+            {filtered.map((s) => {
               const active = s.id === activeSessionId;
               const running = stream?.sessionId === s.id;
               const archived = s.status === "archived";

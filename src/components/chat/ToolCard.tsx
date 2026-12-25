@@ -63,7 +63,7 @@ function summarize(tool: string, args: Args, workDir: string | null): { icon: Re
     case "create_dir":
       return { icon: <FolderPlus size={15} />, action: "Buat folder", target: sp(str(args, "path")) };
     case "move_path":
-      return { icon: <PencilSimple size={15} />, action: "Pindah", target: `${sp(str(args, "from"))} â†’ ${sp(str(args, "to"))}` };
+      return { icon: <PencilSimple size={15} />, action: "Pindah", target: `${sp(str(args, "from"))} -> ${sp(str(args, "to"))}` };
     case "delete_path":
       return { icon: <Trash size={15} />, action: "Hapus", target: sp(str(args, "path")) };
     case "file_info":

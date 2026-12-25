@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ProvidersTab } from "./settings/ProvidersTab";
 import { BehaviorTab } from "./settings/BehaviorTab";
+import { DataTab } from "./settings/DataTab";
 import { useUi } from "../stores/ui";
 
 type Tab = "providers" | "behavior" | "data";
@@ -52,14 +53,7 @@ export function SettingsPage() {
         <div className="pt-6">
           {tab === "providers" && <ProvidersTab highlightWorkDir={highlightWorkDir} />}
           {tab === "behavior" && <BehaviorTab />}
-          {tab === "data" && (
-            <div className="max-w-[62ch]">
-              <h2 className="text-[18px] font-semibold text-text">Data</h2>
-              <p className="mt-1 text-[13px] leading-relaxed text-text-2">
-                Export, import, dan reset data tersedia setelah memori aktif di M5.
-              </p>
-            </div>
-          )}
+          {tab === "data" && <DataTab />}
         </div>
       </div>
     </section>

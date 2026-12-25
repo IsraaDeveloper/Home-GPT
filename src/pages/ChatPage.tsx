@@ -259,7 +259,7 @@ export function ChatPage() {
                         <span className="flex min-w-0 flex-col items-start">
                           <span className="max-w-[250px] truncate text-[13px] text-text">{m.displayName}</span>
                           <span className="text-[12px] text-text-3">
-                            {formatTokensShort(m.contextWindow)} context � {formatTokensShort(m.maxOutput)} output
+                            {formatTokensShort(m.contextWindow)} context  {formatTokensShort(m.maxOutput)} output
                           </span>
                         </span>
                         {active && <Check size={14} className="shrink-0 text-accent-text" />}
@@ -325,7 +325,7 @@ export function ChatPage() {
               mengedit, menghapus, menjalankan perintah terminal, dan mengambil halaman web.
             </p>
             <p className="mt-4 text-[12px] text-text-3">
-              Model aktif: <span className="text-text-2">{selectedModel.model.displayName}</span> �{" "}
+              Model aktif: <span className="text-text-2">{selectedModel.model.displayName}</span> {" "}
               <span className="mono">{formatTokensShort(selectedModel.model.contextWindow)}</span> context
             </p>
           </div>
@@ -342,8 +342,8 @@ export function ChatPage() {
                     activeTool={stream && stream.messageId === m.id ? (stream.activeTool ?? null) : null}
                     workDir={workDir}
                     onRegenerate={() => void useChat.getState().regenerate(m.id)}
-                    onEdit={(text) => void useChat.getState().editUser(m.id, text)}
-                    onFeedback={(v, note) => void useChat.getState().feedback(m.id, v, note)}
+                    onEdit={(text: string) => void useChat.getState().editUser(m.id, text)}
+                    onFeedback={(v: number, note?: string | null) => void useChat.getState().feedback(m.id, v, note)}
                   />
                 </Suspense>
               ))}
