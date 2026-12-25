@@ -1,4 +1,4 @@
-//! Command chat: sesi, pesan, kirim, stop, regenerate, edit.
+//! Command chat: sesi, pesan, kirim, stop, regenerate, edit, approval tool, aktivitas, todos.
 
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -6,11 +6,33 @@ use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::chat::resolve::first_default_model_pk;
-use crate::chat::runner::{run_turn, ChatRuntime};
+use crate::chat::runner::{run_turn, ApprovalState, ChatRuntime, TurnDeps};
 use crate::chat::store::{self as store, MessageDto, SessionDto};
 use crate::commands::HttpState;
 use crate::db::Db;
 use crate::error::{AppError, AppResult};
+use crate::tools::activity::{self, ActivityDto};
+use crate::tools::shell::{kill_processes_for_session, ProcessRegistry};
+use crate::tools::todos::{self, TodoItem};
+
+#[derive(Clone)]
+pub struct Approvals(pub Arc<ApprovalState>);
+
+impl Default for Approvals {
+    fn default() -> Self {
+        Self(Arc::new(ApprovalState::default()))
+    }
+}
+
+pub struct Processes(pub ProcessRegistry);
+
+impl Default for Processes {
+    fn default() -> Self {
+        Self(ProcessRegistry::default())
+    }
+}
+
+/* --------------------------------- Sesi ---------------------------------- */
 
 #[tauri::command]
 pub async fn sessions_list(db: State<'_, Db>) -> AppResult<Vec<SessionDto>> {
@@ -19,11 +41,10 @@ pub async fn sessions_list(db: State<'_, Db>) -> AppResult<Vec<SessionDto>> {
 
 #[tauri::command]
 pub async fn session_create(db: State<'_, Db>, title: Option<String>) -> AppResult<SessionDto> {
-    // Ambil default di luar db.with: Mutex SQLite tidak reentrant, memanggil db.with di dalam db.with akan deadlock.
+    // Ambil default di luar db.with: Mutex SQLite tidak reentrant.
     let default_pk = first_default_model_pk(&db)?;
     db.with(|conn| {
         let mut s = store::create_session(conn, title.as_deref())?;
-        // Langsung ikat ke model default agar header chat tidak kosong.
         if let Some(pk) = default_pk {
             s = store::set_session_model(conn, &s.id, &pk)?;
         }
@@ -37,14 +58,21 @@ pub async fn session_rename(db: State<'_, Db>, id: String, title: String) -> App
 }
 
 #[tauri::command]
-pub async fn session_delete(db: State<'_, Db>, id: String) -> AppResult<()> {
+pub async fn session_delete(
+    db: State<'_, Db>,
+    processes: State<'_, Processes>,
+    runtime: State<'_, ChatRuntime>,
+    id: String,
+) -> AppResult<()> {
+    // Hentikan stream & proses latar milik sesi sebelum datanya dihapus.
+    runtime.cancel(&id);
+    kill_processes_for_session(&processes.0, &id);
     db.with(|conn| store::delete_session(conn, &id))
 }
 
 #[tauri::command]
 pub async fn session_set_model(db: State<'_, Db>, id: String, model_id: String) -> AppResult<SessionDto> {
     db.with(|conn| {
-        // Pastikan model ada sebelum diikat ke sesi.
         let exists: i64 = conn.query_row("SELECT COUNT(*) FROM models WHERE id = ?1", rusqlite::params![model_id], |r| r.get(0))?;
         if exists == 0 {
             return Err(AppError::not_found("Model tidak ditemukan."));
@@ -63,7 +91,14 @@ pub async fn message_feedback(db: State<'_, Db>, message_id: String, value: i64)
     db.with(|conn| store::set_feedback(conn, &message_id, value))
 }
 
-/// Hentikan stream yang berjalan untuk sesi ini.
+#[tauri::command]
+pub async fn session_todos(db: State<'_, Db>, session_id: String) -> AppResult<Vec<TodoItem>> {
+    Ok(todos::load_todos(&db, &session_id))
+}
+
+/* ------------------------------ Jalankan giliran ----------------------------- */
+
+/// Hentikan giliran berjalan untuk sesi ini (stream HTTP + proses terminal + approval).
 #[tauri::command]
 pub async fn chat_stop(runtime: State<'_, ChatRuntime>, session_id: String) -> AppResult<bool> {
     Ok(runtime.cancel(&session_id))
@@ -93,6 +128,8 @@ fn spawn_turn(app: AppHandle, session_id: String, assistant_message_id: String, 
         let db = app.state::<Db>();
         let runtime = app.state::<ChatRuntime>();
         let http_state = app.state::<HttpState>();
+        let processes = app.state::<Processes>();
+        let approvals = app.state::<Approvals>();
         let client = match http_state.client() {
             Ok(c) => c,
             Err(e) => {
@@ -104,11 +141,31 @@ fn spawn_turn(app: AppHandle, session_id: String, assistant_message_id: String, 
                 return;
             }
         };
-        let _ = run_turn(&app, &db, &runtime, &client, &session_id, &assistant_message_id, cancel);
+        let confirm_dangerous = db
+            .with(|conn| {
+                let v: Option<String> = conn
+                    .query_row("SELECT value FROM settings WHERE key = 'confirm_dangerous'", [], |r| r.get(0))
+                    .ok();
+                Ok(v)
+            })
+            .ok()
+            .flatten()
+            .map(|v| v == "1" || v == "true")
+            .unwrap_or(false);
+
+        let deps = TurnDeps {
+            app: &app,
+            db: &db,
+            http: &client,
+            processes: &processes.0,
+            approvals: approvals.0.clone(),
+            confirm_dangerous,
+        };
+        let _ = run_turn(&deps, &runtime, &session_id, &assistant_message_id, cancel);
     });
 }
 
-/// Kirim pesan user (atau kosongkan `text` + isi `regenerateFrom`), lalu mulai stream di latar.
+/// Kirim pesan user (atau kosongkan `text` + isi `regenerateFrom`), lalu mulai giliran di latar.
 #[tauri::command]
 pub async fn chat_send(
     app: AppHandle,
@@ -127,7 +184,6 @@ pub async fn chat_send(
         return Err(AppError::validation("Sesi ini sudah diarsipkan."));
     }
 
-    // Tentukan model sesi (fallback default global) sebelum menyimpan apa pun.
     let model_pk = match &session.model_id {
         Some(m) => m.clone(),
         None => first_default_model_pk(&db)?.ok_or_else(|| AppError::validation("Belum ada model. Tambahkan provider dulu."))?,
@@ -138,7 +194,6 @@ pub async fn chat_send(
 
     db.with(|conn| -> AppResult<()> {
         if let Some(regen_id) = &input.regenerate_from {
-            // Ganti pesan assistant tertentu: buang dia dan semua sesudahnya, lalu pakai riwayat sebelumnya.
             let role: Option<String> = conn
                 .query_row(
                     "SELECT role FROM messages WHERE id = ?1 AND session_id = ?2",
@@ -159,7 +214,6 @@ pub async fn chat_send(
             store::append_part(conn, &uid, "text", &text, None, None, None)?;
             user_message_id = Some(uid);
 
-            // Judul otomatis dari pesan pertama.
             let count: i64 = conn.query_row(
                 "SELECT COUNT(*) FROM messages WHERE session_id = ?1 AND role = 'user'",
                 rusqlite::params![session_id],
@@ -251,4 +305,40 @@ pub async fn chat_edit_user(
         user_message_id: Some(message_id),
         assistant_message_id,
     })
+}
+
+/* -------------------------------- Approval -------------------------------- */
+
+/// Jawaban pengguna atas permintaan izin tool (event `tool:approve`).
+#[tauri::command]
+pub async fn tool_approve(approvals: State<'_, Approvals>, request_id: String, approved: bool) -> AppResult<bool> {
+    Ok(approvals.0.resolve(&request_id, approved))
+}
+
+/* -------------------------------- Aktivitas ------------------------------- */
+
+#[tauri::command]
+pub async fn activity_list(
+    db: State<'_, Db>,
+    session_id: Option<String>,
+    tool: Option<String>,
+    limit: Option<i64>,
+) -> AppResult<Vec<ActivityDto>> {
+    activity::list_activity(&db, session_id.as_deref(), tool.as_deref(), limit.unwrap_or(200))
+}
+
+#[tauri::command]
+pub async fn activity_clear(db: State<'_, Db>) -> AppResult<()> {
+    activity::clear_activity(&db)
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivityMeta {
+    pub tools: Vec<String>,
+}
+
+#[tauri::command]
+pub async fn activity_tools(db: State<'_, Db>) -> AppResult<ActivityMeta> {
+    Ok(ActivityMeta { tools: activity::distinct_tools(&db)? })
 }

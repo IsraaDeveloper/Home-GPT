@@ -196,7 +196,6 @@ textarea,
 
 .input {
   height: 32px;
-  width: 100%;
   padding: 0 10px;
   background: var(--surface-2);
   border: 1px solid var(--line);

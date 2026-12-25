@@ -1,8 +1,7 @@
-use rusqlite::{params, Connection, OptionalExtension};
+﻿use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::db::now_iso;
 use crate::error::{AppError, AppResult};
-use crate::providers::chat_types::ToolCall;
 
 #[derive(serde::Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -162,8 +161,8 @@ pub fn auto_title(text: &str) -> String {
     }
     let cut: String = cleaned.chars().take(max).collect();
     match cut.rfind(' ') {
-        Some(i) if i > 20 => format!("{}…", cut[..i].trim_end()),
-        _ => format!("{}…", cut.trim_end()),
+        Some(i) if i > 20 => format!("{}\u{2026}", cut[..i].trim_end()),
+        _ => format!("{}\u{2026}", cut.trim_end()),
     }
 }
 
@@ -325,86 +324,6 @@ pub fn edit_user_message(conn: &Connection, session_id: &str, message_id: &str, 
     delete_messages_from(conn, session_id, message_id, false)
 }
 
-/// Riwayat untuk dikirim ke provider: role user/assistant/tool, digabung per pesan assistant.
-pub fn history_for_provider(conn: &Connection, session_id: &str) -> AppResult<Vec<crate::providers::chat_types::ChatMessage>> {
-    use crate::providers::chat_types::ChatMessage;
-
-    let mut stmt = conn.prepare(
-        "SELECT id, role FROM messages WHERE session_id = ?1 ORDER BY created_at ASC, rowid ASC",
-    )?;
-    let msgs: Vec<(String, String)> = stmt
-        .query_map(params![session_id], |r| Ok((r.get(0)?, r.get(1)?)))?
-        .collect::<Result<Vec<_>, _>>()?;
-
-    let mut out: Vec<ChatMessage> = Vec::new();
-    for (mid, role) in msgs {
-        let mut pstmt = conn.prepare(
-            "SELECT kind, content, tool_call_id, tool_name FROM parts WHERE message_id = ?1 ORDER BY seq ASC",
-        )?;
-        let parts: Vec<(String, String, Option<String>, Option<String>)> = pstmt
-            .query_map(params![mid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
-            .collect::<Result<Vec<_>, _>>()?;
-
-        if role == "user" {
-            let text: Vec<&str> = parts
-                .iter()
-                .filter(|(k, c, _, _)| k == "text" && !c.trim().is_empty())
-                .map(|(_, c, _, _)| c.as_str())
-                .collect();
-            if !text.is_empty() {
-                out.push(ChatMessage::user(text.join("\n\n")));
-            }
-            continue;
-        }
-
-        // assistant: gabungkan teks menjadi satu pesan assistant (tool calls diabaikan di M2),
-        // lalu hasil tool sebagai pesan tool berurutan.
-        let mut text = String::new();
-        let mut tool_calls: Vec<ToolCall> = Vec::new();
-        let mut tool_results: Vec<ChatMessage> = Vec::new();
-        let mut pending_calls: Vec<ToolCall> = Vec::new();
-        for (kind, content, call_id, name) in &parts {
-            match kind.as_str() {
-                "text" if !content.is_empty() => {
-                    if !text.is_empty() {
-                        text.push_str("\n\n");
-                    }
-                    text.push_str(content);
-                }
-                "tool_call" => {
-                    if let Some(call_id) = call_id {
-                        let name = name.clone().unwrap_or_default();
-                        pending_calls.push(ToolCall {
-                            id: call_id.clone(),
-                            name: name.clone(),
-                            arguments: content.clone(),
-                        });
-                    }
-                }
-                "tool_result" => {
-                    // Temukan nama tool dari call yang cocok (bila ada).
-                    let tool_name = pending_calls
-                        .iter()
-                        .find(|c| Some(&c.id) == call_id.as_ref())
-                        .map(|c| c.name.clone())
-                        .or_else(|| name.clone())
-                        .unwrap_or_default();
-                    tool_results.push(ChatMessage::tool_result(call_id.clone().unwrap_or_default(), tool_name, content.clone()));
-                }
-                _ => {}
-            }
-        }
-        if !pending_calls.is_empty() {
-            tool_calls.extend(pending_calls);
-        }
-        if !text.is_empty() || !tool_calls.is_empty() {
-            out.push(ChatMessage::assistant(text, tool_calls));
-        }
-        out.extend(tool_results);
-    }
-    Ok(out)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -425,7 +344,7 @@ mod tests {
         let long = "a".repeat(100);
         let t = auto_title(&long);
         assert!(t.chars().count() <= 61);
-        assert!(t.ends_with('…'));
+        assert!(t.ends_with('\u{2026}'));
     }
 
     #[test]
@@ -445,12 +364,6 @@ mod tests {
         assert_eq!(msgs.len(), 2);
         assert_eq!(msgs[1].parts[0].content, "Hai juga");
         assert_eq!(msgs[1].output_tokens, Some(3));
-
-        // riwayat provider
-        let hist = history_for_provider(&conn, &s.id).unwrap();
-        assert_eq!(hist.len(), 2);
-        assert_eq!(hist[0].role, "user");
-        assert_eq!(hist[1].content, "Hai juga");
 
         // edit pesan user -> pesan sesudahnya terhapus
         edit_user_message(&conn, &s.id, "u1", "Halo lagi").unwrap();
@@ -483,26 +396,4 @@ mod tests {
         assert_eq!(ids, vec!["u1", "a1"]);
     }
 
-    #[test]
-    fn history_includes_tool_roundtrip_in_order() {
-        let conn = temp_conn();
-        let s = create_session(&conn, None).unwrap();
-        insert_message(&conn, &s.id, "user", "u1").unwrap();
-        append_part(&conn, "u1", "text", "baca file", None, None, None).unwrap();
-        insert_message(&conn, &s.id, "assistant", "a1").unwrap();
-        append_part(&conn, "a1", "text", "Saya baca dulu.", None, None, None).unwrap();
-        append_part(&conn, "a1", "tool_call", r#"{"path":"a.txt"}"#, Some("call_1"), Some("read_file"), Some("ok")).unwrap();
-        append_part(&conn, "a1", "tool_result", "isi file", Some("call_1"), Some("read_file"), Some("ok")).unwrap();
-        append_part(&conn, "a1", "text", "Isinya: isi file", None, None, None).unwrap();
-
-        let hist = history_for_provider(&conn, &s.id).unwrap();
-        assert_eq!(hist.len(), 3);
-        assert_eq!(hist[1].role, "assistant");
-        assert_eq!(hist[1].tool_calls.len(), 1);
-        assert_eq!(hist[1].tool_calls[0].name, "read_file");
-        assert!(hist[1].content.contains("Saya baca dulu."));
-        assert_eq!(hist[2].role, "tool");
-        assert_eq!(hist[2].tool_call_id.as_deref(), Some("call_1"));
-        assert_eq!(hist[2].tool_name.as_deref(), Some("read_file"));
-    }
 }

@@ -7,13 +7,17 @@ mod commands;
 mod db;
 mod error;
 mod providers;
+mod tools;
 mod vault;
 mod window;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_stream;
+#[cfg(test)]
+mod tests_tools;
 
+use chat::commands::{Approvals, Processes};
 use chat::runner::ChatRuntime;
 use commands::HttpState;
 use db::Db;
@@ -50,6 +54,8 @@ pub fn run() {
         .manage(db)
         .manage(HttpState(Mutex::new(None)))
         .manage(ChatRuntime::default())
+        .manage(Approvals::default())
+        .manage(Processes::default())
         .invoke_handler(tauri::generate_handler![
             app_info,
             window::window_action,
@@ -68,11 +74,16 @@ pub fn run() {
             chat::commands::session_rename,
             chat::commands::session_delete,
             chat::commands::session_set_model,
+            chat::commands::session_todos,
             chat::commands::messages_list,
             chat::commands::message_feedback,
             chat::commands::chat_send,
             chat::commands::chat_stop,
             chat::commands::chat_edit_user,
+            chat::commands::tool_approve,
+            chat::commands::activity_list,
+            chat::commands::activity_clear,
+            chat::commands::activity_tools,
         ])
         .run(tauri::generate_context!())
         .expect("gagal menjalankan HomeGPT");

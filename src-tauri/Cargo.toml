@@ -24,7 +24,11 @@ serde_json = "1"
 rusqlite = { version = "0.44", features = ["bundled"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "charset", "system-proxy", "stream"] }
 bytes = "1"
-tokio = { version = "1", features = ["rt-multi-thread", "time", "net", "io-util", "macros"] }
+tokio = { version = "1", features = ["rt-multi-thread", "time", "net", "io-util", "macros", "process", "sync"] }
+trash = "5"
+walkdir = "3"
+globset = "0.4"
+regex = "1"
 uuid = { version = "1", features = ["v4"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
 thiserror = "2"

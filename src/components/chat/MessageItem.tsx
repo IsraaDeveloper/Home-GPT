@@ -1,11 +1,15 @@
 import { useState } from "react";
 import { ArrowClockwise, Check, Copy, PencilSimple, ThumbsDown, ThumbsUp } from "@phosphor-icons/react";
-import type { ChatMessageDto } from "../../lib/types";
+import type { ChatMessageDto, PartDto } from "../../lib/types";
 import { Markdown } from "./Markdown";
+import { ToolCard } from "./ToolCard";
 
 interface Props {
   message: ChatMessageDto;
   streaming: boolean;
+  /** Label langkah yang sedang berjalan (mis. "Menjalankan run_command…"). */
+  activeTool?: string | null;
+  workDir: string | null;
   onRegenerate: () => void;
   onEdit: (text: string) => void;
   onFeedback: (value: number) => void;
@@ -27,17 +31,47 @@ function plainText(message: ChatMessageDto): string {
     .join("\n\n");
 }
 
+/** Pisahkan bagian menjadi item render berurutan: teks (digabung per blok), reasoning, tool call (+hasil). */
+type Item =
+  | { kind: "text"; key: string; text: string }
+  | { kind: "reasoning"; key: string; text: string }
+  | { kind: "tool"; key: string; call: PartDto; result?: PartDto };
+
+function groupParts(parts: PartDto[]): Item[] {
+  const items: Item[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if (p.kind === "reasoning") {
+      let text = p.content;
+      while (i + 1 < parts.length && parts[i + 1].kind === "reasoning") {
+        i++;
+        text += parts[i].content;
+      }
+      if (text.trim()) items.push({ kind: "reasoning", key: p.id, text });
+    } else if (p.kind === "text") {
+      // Bagian teks yang berdekatan (dari langkah berbeda tanpa tool di antaranya) digabung.
+      const last = items[items.length - 1];
+      if (last && last.kind === "text") {
+        last.text = last.text ? `${last.text}\n\n${p.content}` : p.content;
+      } else if (p.content.length > 0 || p.toolStatus === "streaming") {
+        items.push({ kind: "text", key: p.id, text: p.content });
+      }
+    } else if (p.kind === "tool_call") {
+      const res = parts.slice(i + 1).find((q) => q.kind === "tool_result" && q.toolCallId === p.toolCallId);
+      items.push({ kind: "tool", key: p.id, call: p, result: res });
+    }
+    // tool_result tanpa tool_call pasangannya tidak ditampilkan terpisah
+  }
+  return items;
+}
+
 /**
  * Satu pesan. User: blok datar dengan label "Kamu", bisa diedit. Assistant: teks langsung
- * tanpa kotak, dengan aksi kecil di bawah (salin, ulangi, feedback).
+ * tanpa kotak, berisi blok Markdown, "Pikiran model", dan kartu tool call sesuai urutan.
  */
-export function MessageItem({ message, streaming, onRegenerate, onEdit, onFeedback }: Props) {
+export function MessageItem({ message, streaming, activeTool, workDir, onRegenerate, onEdit, onFeedback }: Props) {
   const isUser = message.role === "user";
   const text = plainText(message);
-  const reasoning = message.parts
-    .filter((p) => p.kind === "reasoning")
-    .map((p) => p.content)
-    .join("\n");
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(text);
   const [copied, setCopied] = useState(false);
@@ -104,25 +138,44 @@ export function MessageItem({ message, streaming, onRegenerate, onEdit, onFeedba
     );
   }
 
+  const items = groupParts(message.parts);
+  const lastItem = items[items.length - 1];
+  const awaitingFirst = streaming && items.length === 0;
+
   return (
     <div className="msg msg-assistant">
       <div className="msg-role">HomeGPT</div>
-      {reasoning && (
-        <details className="md-thinking">
-          <summary>Pikiran model</summary>
-          <div className="md selectable">{reasoning}</div>
-        </details>
+
+      {items.map((item) => {
+        if (item.kind === "reasoning") {
+          const running = streaming && item === lastItem;
+          return (
+            <details key={item.key} className="md-thinking" open={running || undefined}>
+              <summary>{running ? "Sedang berpikir…" : "Pikiran model"}</summary>
+              <div className="md selectable">{item.text}</div>
+            </details>
+          );
+        }
+        if (item.kind === "text") {
+          const isLast = item === lastItem;
+          return (
+            <div key={item.key} className="msg-body">
+              <Markdown text={item.text} />
+              {streaming && isLast && <span className="stream-cursor" aria-hidden="true" />}
+            </div>
+          );
+        }
+        return <ToolCard key={item.key} call={item.call} result={item.result} workDir={workDir} />;
+      })}
+
+      {awaitingFirst && (
+        <p className="msg-waiting">{activeTool ? `Menjalankan ${activeTool}…` : "Menunggu jawaban…"}</p>
       )}
-      {text ? (
-        <div className="msg-body">
-          <Markdown text={text} />
-          {streaming && <span className="stream-cursor" aria-hidden="true" />}
-        </div>
-      ) : streaming ? (
-        <p className="msg-waiting">Menunggu jawaban…</p>
-      ) : (
-        <p className="msg-empty">Jawaban kosong.</p>
+      {!awaitingFirst && streaming && lastItem?.kind === "tool" && !lastItem.result && (
+        <p className="msg-waiting mono">{activeTool ? `Menjalankan ${activeTool}…` : "Memproses hasil tool…"}</p>
       )}
+      {!streaming && items.length === 0 && <p className="msg-empty">Jawaban kosong.</p>}
+
       {!streaming && (
         <div className="msg-actions">
           <ActionIcon label={copied ? "Tersalin" : "Salin jawaban"} onClick={doCopy}>

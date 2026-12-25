@@ -13,7 +13,9 @@ OpenAI-compatible atau Anthropic. Lihat [plan.md](plan.md) untuk rencana lengkap
 - [x] **M2** — Chat core: sesi (buat, ubah judul, hapus, pindah), streaming SSE dua protokol
       (OpenAI-compatible & Anthropic, reasoning + usage), Markdown GFM + highlight kode + tombol
       salin, pemilih model per sesi, Stop, Ulangi, edit pesan user, feedback 👍/👎.
-- [ ] M3 — Agent tools
+- [x] **M3** — Agent tools (16 tool: file, terminal, web, todos), agent loop dengan tool call +
+      hasilnya di transkrip, kartu tool + diff, izin di luar folder kerja (dialog satu klik),
+      proteksi path sistem, halaman Aktivitas, pengaturan Perilaku (`confirm_dangerous`).
 - [ ] M4 — Context & compact
 - [ ] M5 — Memory & profil
 - [ ] M6 — Polish & installer
@@ -42,9 +44,10 @@ src/                    Frontend React (halaman, komponen, store, style)
   styles/tokens.css     Token desain: warna, radius, elevasi, tipografi, motion
   styles/app.css        Base + komponen dasar (btn, input, tab, row)
   components/           Titlebar, Rail, Sidebar (sesi), Logo, providers/ProviderForm
-  components/chat/      Composer, MessageItem, Markdown (lazy chunk)
+  components/chat/      Composer, MessageItem, Markdown (lazy chunk), ToolCard, TodoPanel
+  components/chat/      ApprovalDialog, toolFormat
   pages/                OnboardingPage, ChatPage, SettingsPage, MemoryPage, ActivityPage
-  pages/settings/       ProvidersTab, WorkDirSection
+  pages/settings/       ProvidersTab, BehaviorTab, WorkDirSection
   lib/ipc.ts            Pembungkus invoke Tauri aman-browser + IpcError
   lib/chatIpc.ts        Command sesi/pesan + listener event chat
   lib/types.ts          Tipe DTO dari backend (camelCase)
@@ -52,13 +55,16 @@ src/                    Frontend React (halaman, komponen, store, style)
 src-tauri/              Backend Rust
   src/lib.rs            Setup builder, state Db + HttpState + ChatRuntime, daftar command
   src/commands.rs       Command provider/model, settings, folder default
-  src/db/               Koneksi, migrasi (0001_init, 0002_chat)
+  src/db/               Koneksi, migrasi (0001_init, 0002_chat, 0003_tools)
   src/providers/        types, URL, HTTP, SSE decoder, dialect (body + akumulator), stream
-  src/chat/             store (sesi/pesan/riwayat), resolve (model+key), runner (giliran), commands
+  src/chat/             store (sesi/pesan), messages (riwayat→provider), resolve, runner (agent loop), commands
+  src/tools/            policy (izin path), fs (10 tool file), shell (terminal + proses latar),
+                        web (fetch_url), todos (set_todos), registry (skema + dispatch), activity (log)
   src/vault.rs          Enkripsi API key (DPAPI Windows)
   src/window.rs         Command window_action (minimize, maximize, close)
   src/tests.rs          Tes backend (vault, CRUD, cascade, validasi)
   src/tests_stream.rs   Tes streaming SSE end-to-end ke server lokal (OpenAI, Anthropic, cancel)
+  src/tests_tools.rs    Tes tool end-to-end (fs, terminal, timeout, proses latar, guardrail izin)
 assets/icon.png         Sumber icon (512px)
 plan.md                 Rencana arsitektur, desain, milestone
 ```
@@ -72,7 +78,7 @@ plan.md                 Rencana arsitektur, desain, milestone
 ## Tes
 
 ```powershell
-cd src-tauri; cargo test      # 36 tes: URL, error provider, vault, CRUD, SSE, dialect, stream, store chat
+cd src-tauri; cargo test      # 68 tes: provider, vault, chat store, SSE/stream, kebijakan izin, tool fs/shell/web
 npm run build                 # tsc --noEmit + vite build
 ```
 

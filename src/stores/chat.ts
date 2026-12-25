@@ -1,19 +1,38 @@
 import { create } from "zustand";
 import * as ipc from "../lib/chatIpc";
-import type { ChatDoneEvent, ChatErrorEvent, ChatStartEvent } from "../lib/chatIpc";
-import type { ChatMessageDto, SessionDto } from "../lib/types";
+import type {
+  ChatDoneEvent,
+  ChatErrorEvent,
+  ChatStartEvent,
+  ChatStepEvent,
+  ToolCallEvent,
+  ToolResultEvent,
+} from "../lib/chatIpc";
+import type { ApprovalRequest, ChatMessageDto, SessionDto, TodoItem } from "../lib/types";
 
 /**
  * State chat di frontend.
  *
- * Aturan penting: `stream` hanya menunjuk stream yang SEDANG DITAMPILKAN di sesi aktif.
- * Stream untuk sesi lain tetap berjalan di backend, tetapi delta-nya diabaikan UI
- * (saat sesi itu dibuka lagi, transkrip diambil dari DB). Karena itu:
- * - Mengganti sesi saat streaming = set `stream: null` (tidak menghapus apa pun di backend).
- * - onStart hanya diterima bila tidak ada stream aktif di sesi ini (mencegah duplikat
- *   akibat event ganda atau pendaftaran listener ganda saat React StrictMode).
+ * Bentuk data:
+ * - `messages` = daftar datar pesan (user/assistant). Satu pesan assistant berisi `parts`
+ *   berurutan: reasoning | text | tool_call | tool_result | text lanjutan | ...
+ * - Saat streaming, delta `chat:delta` / `chat:reasoning` membawa `textId` = id bagian yang
+ *   tumbuh. Frontend meng-update bagian dengan id itu; bila belum ada, dibuat baru.
+ * - Tool: `chat:toolcall` membuat bagian tool_call (status running), `chat:toolresult`
+ *   membuat bagian tool_result di sebelahnya.
+ *
+ * Aturan `stream`: hanya menunjuk giliran yang sedang DITAMPILKAN di sesi aktif.
+ * Stream sesi lain tetap lanjut di backend, delta-nya diabaikan UI.
  */
-export type StreamPhase = "waiting" | "streaming";
+export type StreamPhase = "waiting" | "streaming" | "tool";
+
+export interface StreamState {
+  sessionId: string;
+  messageId: string;
+  phase: StreamPhase;
+  /** Tool yang sedang berjalan (untuk label "Menjalankan …"). */
+  activeTool?: string | null;
+}
 
 interface ChatState {
   sessions: SessionDto[];
@@ -21,9 +40,12 @@ interface ChatState {
   activeSessionId: string | null;
   messages: ChatMessageDto[];
   messagesLoading: boolean;
+  todos: TodoItem[];
 
-  stream: { sessionId: string; messageId: string; phase: StreamPhase } | null;
+  stream: StreamState | null;
   error: { message: string; code: string; retryable: boolean; assistantMessageId: string | null } | null;
+  /** Permintaan izin tool yang menunggu jawaban pengguna. */
+  approvals: ApprovalRequest[];
 
   loadSessions: () => Promise<void>;
   openSession: (id: string | null) => Promise<void>;
@@ -31,6 +53,9 @@ interface ChatState {
   renameSession: (id: string, title: string) => Promise<void>;
   deleteSession: (id: string) => Promise<void>;
   chooseModel: (modelPk: string) => Promise<void>;
+
+  /** Muat ulang pesan & tugas dari DB (dipakai setelah event selesai). */
+  reloadActive: () => Promise<void>;
 
   send: (text: string) => Promise<void>;
   regenerate: (assistantMessageId: string) => Promise<void>;
@@ -40,13 +65,52 @@ interface ChatState {
   dismissError: () => void;
 
   onStart: (e: ChatStartEvent) => void;
-  onDelta: (e: { sessionId: string; messageId: string; text: string }, kind: "text" | "reasoning") => void;
+  onDelta: (e: { sessionId: string; messageId: string; textId: string; text: string; done?: boolean }, kind: "text" | "reasoning") => void;
+  onStep: (e: ChatStepEvent) => void;
+  onToolCall: (e: ToolCallEvent) => void;
+  onToolResult: (e: ToolResultEvent) => void;
+  onTodos: (e: { sessionId: string; todos: TodoItem[] }) => void;
   onDone: (e: ChatDoneEvent) => void;
   onError: (e: ChatErrorEvent) => void;
+  onApproval: (e: ApprovalRequest) => void;
+  onApprovalDone: (e: { requestId: string }) => void;
 }
 
 function replaceSession(sessions: SessionDto[], updated: SessionDto): SessionDto[] {
   return sessions.map((s) => (s.id === updated.id ? updated : s));
+}
+
+function sortSessions(sessions: SessionDto[]): SessionDto[] {
+  return [...sessions].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));
+}
+
+/** Update/append satu bagian di pesan assistant berdasarkan id bagian. */
+function upsertPart(message: ChatMessageDto, partId: string, kind: "text" | "reasoning", delta: string): ChatMessageDto {
+  const idx = message.parts.findIndex((p) => p.id === partId);
+  if (idx >= 0) {
+    const parts = [...message.parts];
+    parts[idx] = { ...parts[idx], content: parts[idx].content + delta, toolStatus: idx === message.parts.length - 1 ? null : parts[idx].toolStatus };
+    return { ...message, parts };
+  }
+  return {
+    ...message,
+    parts: [...message.parts, { id: partId, kind, content: delta, toolCallId: null, toolName: null, toolStatus: null }],
+  };
+}
+
+/** Susun ulang bagian tool_result (dari JSON di DB) menjadi bentuk yang dipakai UI. */
+function normalizePart(part: ChatMessageDto["parts"][number]): ChatMessageDto["parts"][number] {
+  if (part.kind !== "tool_result") return part;
+  return { ...part, content: normalizeToolResultContent(part.content) };
+}
+
+/** Konten tool_result dari DB berbentuk JSON {output, preview, ok, data}; UI memakai bentuk JSON yang sama. */
+function normalizeToolResultContent(content: string): string {
+  return content;
+}
+
+function hydrate(messages: ChatMessageDto[]): ChatMessageDto[] {
+  return messages.map((m) => ({ ...m, parts: m.parts.map(normalizePart) }));
 }
 
 export const useChat = create<ChatState>((set, get) => ({
@@ -55,37 +119,44 @@ export const useChat = create<ChatState>((set, get) => ({
   activeSessionId: null,
   messages: [],
   messagesLoading: false,
+  todos: [],
   stream: null,
   error: null,
+  approvals: [],
 
   loadSessions: async () => {
     try {
-      const sessions = await ipc.sessionsList();
+      const sessions = sortSessions(await ipc.sessionsList());
       set({ sessions, sessionsLoaded: true });
     } catch {
       set({ sessionsLoaded: true });
     }
   },
 
-  openSession: async (id) => {
-    if (get().activeSessionId === id && get().messages.length > 0) return;
-    // Pindah sesi saat stream berjalan: lepaskan tampilan stream (stream backend tetap jalan).
-    set({
-      activeSessionId: id,
-      messages: [],
-      error: null,
-      stream: null,
-      messagesLoading: Boolean(id),
-    });
+  reloadActive: async () => {
+    const id = get().activeSessionId;
     if (!id) return;
     try {
-      const messages = await ipc.messagesList(id);
-      // Abaikan hasil bila pengguna sudah pindah sesi lagi.
-      if (get().activeSessionId === id) {
-        set({ messages, messagesLoading: false });
+      const [messages, todos] = await Promise.all([ipc.messagesList(id), ipc.sessionTodos(id)]);
+      if (get().activeSessionId === id && !get().stream) {
+        set({ messages: hydrate(messages), todos });
       }
     } catch {
-      if (get().activeSessionId === id) set({ messages: [], messagesLoading: false });
+      // tetap pakai data yang ada
+    }
+  },
+
+  openSession: async (id) => {
+    if (get().activeSessionId === id && get().messages.length > 0) return;
+    set({ activeSessionId: id, messages: [], error: null, stream: null, todos: [], messagesLoading: Boolean(id) });
+    if (!id) return;
+    try {
+      const [messages, todos] = await Promise.all([ipc.messagesList(id), ipc.sessionTodos(id)]);
+      if (get().activeSessionId === id) {
+        set({ messages: hydrate(messages), todos, messagesLoading: false });
+      }
+    } catch {
+      if (get().activeSessionId === id) set({ messages: [], todos: [], messagesLoading: false });
     }
   },
 
@@ -96,6 +167,7 @@ export const useChat = create<ChatState>((set, get) => ({
         sessions: [s, ...st.sessions.filter((x) => x.id !== s.id)],
         activeSessionId: s.id,
         messages: [],
+        todos: [],
         error: null,
         stream: null,
       }));
@@ -120,11 +192,13 @@ export const useChat = create<ChatState>((set, get) => ({
       set((st) => {
         const sessions = st.sessions.filter((s) => s.id !== id);
         const wasActive = st.activeSessionId === id;
+        const streamHere = st.stream?.sessionId === id;
         return {
           sessions,
           activeSessionId: wasActive ? (sessions[0]?.id ?? null) : st.activeSessionId,
           messages: wasActive ? [] : st.messages,
-          stream: wasActive && st.stream?.sessionId === id ? null : st.stream,
+          todos: wasActive ? [] : st.todos,
+          stream: streamHere ? null : st.stream,
         };
       });
       const active = get().activeSessionId;
@@ -207,7 +281,6 @@ export const useChat = create<ChatState>((set, get) => ({
   },
 
   feedback: async (messageId, value) => {
-    // Optimistis: ubah di UI dulu, kembalikan bila backend menolak.
     const prev = get().messages;
     set({
       messages: prev.map((m) => (m.id === messageId ? { ...m, feedback: value === 0 ? null : value } : m)),
@@ -234,13 +307,11 @@ export const useChat = create<ChatState>((set, get) => ({
   onStart: (e) => {
     set((st) => {
       if (st.activeSessionId !== e.sessionId) return {};
-      // Stream sedang berjalan di sesi ini: abaikan start kedua.
       if (st.stream) return {};
       if (st.messages.some((m) => m.id === e.assistantMessageId)) return {};
 
       let messages = st.messages;
       if (e.edited && e.userMessageId) {
-        // Edit: pesan user yang sama sudah ada di daftar; ganti teksnya dan buang sisanya.
         const idx = messages.findIndex((m) => m.id === e.userMessageId);
         if (idx >= 0) {
           const edited = {
@@ -274,7 +345,7 @@ export const useChat = create<ChatState>((set, get) => ({
         ];
       }
 
-      // Regenerate: buang pesan assistant yang diulang beserta semua pesan sesudahnya.
+      // Regenerate: buang pesan assistant yang diulang beserta semua sesudahnya.
       const regenIdx = messages.findIndex((m) => m.id === e.assistantMessageId);
       if (regenIdx >= 0) {
         messages = messages.slice(0, regenIdx);
@@ -295,15 +366,11 @@ export const useChat = create<ChatState>((set, get) => ({
       ];
       return {
         messages,
-        stream: { sessionId: e.sessionId, messageId: e.assistantMessageId, phase: "waiting" },
+        stream: { sessionId: e.sessionId, messageId: e.assistantMessageId, phase: "waiting", activeTool: null },
         error: null,
       };
     });
-    // Sinkronkan sidebar (judul otomatis, urutan terakhir dipakai).
-    void ipc
-      .sessionsList()
-      .then((sessions) => set({ sessions }))
-      .catch(() => undefined);
+    void get().loadSessions();
   },
 
   onDelta: (e, kind) => {
@@ -311,32 +378,100 @@ export const useChat = create<ChatState>((set, get) => ({
       if (st.activeSessionId !== e.sessionId) return {};
       if (!st.stream || st.stream.messageId !== e.messageId) return {};
       return {
-        stream: { ...st.stream, phase: "streaming" },
-        messages: st.messages.map((m) => {
-          if (m.id !== e.messageId) return m;
-          const last = m.parts[m.parts.length - 1];
-          if (last && last.kind === kind) {
-            const parts = m.parts.slice(0, -1);
-            parts.push({ ...last, content: last.content + e.text });
-            return { ...m, parts };
-          }
-          return {
-            ...m,
-            parts: [
-              ...m.parts,
-              {
-                id: `${e.messageId}-${kind}-${m.parts.length}`,
-                kind,
-                content: e.text,
-                toolCallId: null,
-                toolName: null,
-                toolStatus: null,
-              },
-            ],
-          };
-        }),
+        stream: { ...st.stream, phase: st.stream.activeTool ? "tool" : "streaming" },
+        messages: st.messages.map((m) => (m.id === e.messageId ? upsertPart(m, e.textId, kind, e.text) : m)),
       };
     });
+  },
+
+  onStep: (e) => {
+    set((st) => {
+      if (st.activeSessionId !== e.sessionId || !st.stream || st.stream.messageId !== e.messageId) return {};
+      return { stream: { ...st.stream, phase: "waiting", activeTool: null } };
+    });
+  },
+
+  onToolCall: (e) => {
+    set((st) => {
+      if (st.activeSessionId !== e.sessionId) return {};
+      const messages = st.messages.map((m) => {
+        if (m.id !== e.messageId) return m;
+        const idx = m.parts.findIndex((p) => p.kind === "tool_call" && p.toolCallId === e.callId);
+        if (idx >= 0) {
+          const parts = [...m.parts];
+          const prev = parts[idx];
+          parts[idx] = { ...prev, toolStatus: e.status ?? prev.toolStatus, content: JSON.stringify(e.args ?? prev.content) };
+          return { ...m, parts };
+        }
+        return {
+          ...m,
+          parts: [
+            ...m.parts,
+            {
+              id: e.partId,
+              kind: "tool_call" as const,
+              content: JSON.stringify(e.args ?? {}),
+              toolCallId: e.callId,
+              toolName: e.tool,
+              toolStatus: e.status ?? "running",
+            },
+          ],
+        };
+      });
+      const isCurrent = st.stream && st.stream.messageId === e.messageId;
+      return {
+        messages,
+        stream: isCurrent ? { ...st.stream!, phase: "tool", activeTool: e.tool } : st.stream,
+      };
+    });
+  },
+
+  onToolResult: (e) => {
+    set((st) => {
+      if (st.activeSessionId !== e.sessionId) return {};
+      const messages = st.messages.map((m) => {
+        if (m.id !== e.messageId) return m;
+        // Tandai tool_call terkait selesai (status ok/error/cancelled).
+        let parts = m.parts.map((p) =>
+          p.kind === "tool_call" && p.toolCallId === e.callId ? { ...p, toolStatus: e.status } : p,
+        );
+        // tool_result dari DB berisi JSON yang sama dengan event; simpan sebagai JSON {output, preview, ok, data}.
+        const resultContent = JSON.stringify({
+          output: e.output,
+          preview: e.preview,
+          ok: e.ok,
+          data: e.data ?? null,
+          status: e.status,
+          cancelled: e.cancelled,
+        });
+        const existing = parts.findIndex((p) => p.kind === "tool_result" && p.toolCallId === e.callId);
+        if (existing >= 0) {
+          parts = parts.map((p, i) => (i === existing ? { ...p, content: resultContent, toolStatus: e.status } : p));
+        } else {
+          parts = [
+            ...parts,
+            {
+              id: e.resultPartId,
+              kind: "tool_result" as const,
+              content: resultContent,
+              toolCallId: e.callId,
+              toolName: e.tool,
+              toolStatus: e.status,
+            },
+          ];
+        }
+        return { ...m, parts };
+      });
+      const isCurrent = st.stream && st.stream.messageId === e.messageId;
+      return {
+        messages,
+        stream: isCurrent ? { ...st.stream!, phase: "tool", activeTool: null } : st.stream,
+      };
+    });
+  },
+
+  onTodos: (e) => {
+    if (get().activeSessionId === e.sessionId) set({ todos: e.todos });
   },
 
   onDone: (e) => {
@@ -350,20 +485,11 @@ export const useChat = create<ChatState>((set, get) => ({
         ),
       });
     }
-    // Muat ulang dari DB agar teks final persis sama dengan yang tersimpan.
+    // Muat ulang dari DB agar semua bagian (termasuk hasil tool) persis sama dengan yang tersimpan.
     if (get().activeSessionId === e.sessionId) {
-      void ipc
-        .messagesList(e.sessionId)
-        .then((messages) => {
-          const st = get();
-          if (st.activeSessionId === e.sessionId && st.stream === null) set({ messages });
-        })
-        .catch(() => undefined);
+      void get().reloadActive();
     }
-    void ipc
-      .sessionsList()
-      .then((sessions) => set({ sessions }))
-      .catch(() => undefined);
+    void get().loadSessions();
   },
 
   onError: (e) => {
@@ -375,5 +501,14 @@ export const useChat = create<ChatState>((set, get) => ({
         messages: st.messages.filter((m) => m.id !== e.messageId),
       };
     });
+    if (get().activeSessionId === e.sessionId) void get().reloadActive();
+  },
+
+  onApproval: (e) => {
+    set((st) => ({ approvals: [...st.approvals.filter((a) => a.requestId !== e.requestId), e] }));
+  },
+
+  onApprovalDone: (e) => {
+    set((st) => ({ approvals: st.approvals.filter((a) => a.requestId !== e.requestId) }));
   },
 }));

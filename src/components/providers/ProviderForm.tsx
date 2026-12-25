@@ -50,7 +50,7 @@ export function Field({
 
 export function TextInput(props: React.InputHTMLAttributes<HTMLInputElement> & { mono?: boolean }) {
   const { mono, className = "", ...rest } = props;
-  return <input {...rest} className={`input ${mono ? "font-mono" : ""} ${className}`} />;
+  return <input {...rest} className={`input w-full ${mono ? "font-mono" : ""} ${className}`} />;
 }
 
 /** Input API key dengan tombol lihat/sembunyikan (ikon Phosphor). */
@@ -71,7 +71,7 @@ export function SecretInput({
       <input
         id={id}
         type={show ? "text" : "password"}
-        className="input pr-9 font-mono"
+        className="input w-full pr-9 font-mono"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}

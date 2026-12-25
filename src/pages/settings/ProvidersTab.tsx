@@ -27,7 +27,7 @@ import { useUi } from "../../stores/ui";
 type Mode = { kind: "list" } | { kind: "add" } | { kind: "edit"; provider: ProviderDto };
 
 /** Pengaturan → tab Provider & model. */
-export function ProvidersTab() {
+export function ProvidersTab({ highlightWorkDir = false }: { highlightWorkDir?: boolean }) {
   const providers = useProviders((s) => s.providers);
   const refresh = useProviders((s) => s.refresh);
   const settingsIntent = useUi((s) => s.settingsIntent);
@@ -234,7 +234,7 @@ export function ProvidersTab() {
         </div>
       )}
 
-      <WorkDirSection />
+      <WorkDirSection highlight={highlightWorkDir} />
 
       {def && (
         <p className="text-[12px] text-text-3">
@@ -257,7 +257,7 @@ export function ProvidersTab() {
 }
 
 /** Folder kerja untuk izin tool. Dipakai di Pengaturan. */
-export function WorkDirSection() {
+export function WorkDirSection({ highlight = false }: { highlight?: boolean }) {
   const [dir, setDir] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -291,7 +291,7 @@ export function WorkDirSection() {
   };
 
   return (
-    <section className="border-t border-line pt-5">
+    <section className={"border-t border-line pt-5 transition-colors duration-200 ease-[var(--ease)] " + (highlight ? "rounded-sm bg-surface-1 px-3 pb-3 outline outline-1 outline-accent" : "")}>
       <h3 className="text-[14px] font-semibold text-text">Folder kerja</h3>
       <p className="mt-0.5 max-w-[62ch] text-[12px] leading-snug text-text-3">
         HomeGPT bebas membaca dan mengubah file di dalam folder ini. Di luar folder ini, dia tetap minta

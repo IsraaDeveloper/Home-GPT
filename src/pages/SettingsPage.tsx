@@ -1,5 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ProvidersTab } from "./settings/ProvidersTab";
+import { BehaviorTab } from "./settings/BehaviorTab";
+import { useUi } from "../stores/ui";
 
 type Tab = "providers" | "behavior" | "data";
 
@@ -9,9 +11,22 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "data", label: "Data" },
 ];
 
-/** Halaman Pengaturan. M1: tab Provider & model aktif; tab lain menyusul. */
+/** Halaman Pengaturan. M3: Provider & model + Perilaku; tab Data menyusul di M6. */
 export function SettingsPage() {
   const [tab, setTab] = useState<Tab>("providers");
+  const intent = useUi((s) => s.settingsIntent);
+  const setIntent = useUi((s) => s.setSettingsIntent);
+  const [highlightWorkDir, setHighlightWorkDir] = useState(false);
+
+  useEffect(() => {
+    if (intent === "work-dir") {
+      setTab("providers");
+      setHighlightWorkDir(true);
+      setIntent(null);
+    } else if (intent === "add-provider") {
+      setTab("providers");
+    }
+  }, [intent, setIntent]);
 
   return (
     <section className="flex-1 overflow-y-auto">
@@ -35,21 +50,13 @@ export function SettingsPage() {
         </div>
 
         <div className="pt-6">
-          {tab === "providers" && <ProvidersTab />}
-          {tab === "behavior" && (
-            <div className="max-w-[62ch]">
-              <h2 className="text-[18px] font-semibold text-text">Perilaku</h2>
-              <p className="mt-1 text-[13px] leading-relaxed text-text-2">
-                Pengaturan izin tool (konfirmasi sebelum hapus dan terminal) hadir bersama agent di M3,
-                disusul memori otomatis dan preferensi tampilan.
-              </p>
-            </div>
-          )}
+          {tab === "providers" && <ProvidersTab highlightWorkDir={highlightWorkDir} />}
+          {tab === "behavior" && <BehaviorTab />}
           {tab === "data" && (
             <div className="max-w-[62ch]">
               <h2 className="text-[18px] font-semibold text-text">Data</h2>
               <p className="mt-1 text-[13px] leading-relaxed text-text-2">
-                Export, import, dan reset data tersedia setelah sesi dan memori aktif.
+                Export, import, dan reset data tersedia setelah memori aktif di M5.
               </p>
             </div>
           )}

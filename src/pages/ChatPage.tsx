@@ -1,5 +1,4 @@
-﻿import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { lazy, Suspense } from "react";
+﻿import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowDown,
   CaretDown,
@@ -9,11 +8,13 @@ import {
   Warning,
   X,
 } from "@phosphor-icons/react";
-import { listenChat } from "../lib/chatIpc";
+import { listenApprovals, listenChat } from "../lib/chatIpc";
 import { modelsSetDefault, settingsGet } from "../lib/ipc";
 import { formatTokensShort } from "../lib/types";
 import { pickDefaultModel, useProviders } from "../stores/providers";
 import { Composer } from "../components/chat/Composer";
+import { TodoPanel } from "../components/chat/TodoPanel";
+import { ApprovalDialog } from "../components/chat/ApprovalDialog";
 import { useChat } from "../stores/chat";
 import { useUi } from "../stores/ui";
 
@@ -21,8 +22,8 @@ import { useUi } from "../stores/ui";
 const MessageItem = lazy(() => import("../components/chat/MessageItem").then((m) => ({ default: m.MessageItem })));
 
 /**
- * Halaman Chat. Model mengikuti sesi aktif (fallback model default), thread
- * di-stream dari event backend, composer bisa kirim / stop saat stream.
+ * Halaman Chat. Model mengikuti sesi aktif (fallback model default), thread di-stream
+ * dari event backend, tool call tampil sebagai kartu, composer bisa kirim / stop.
  */
 export function ChatPage() {
   const providers = useProviders((s) => s.providers);
@@ -35,6 +36,8 @@ export function ChatPage() {
   const messagesLoading = useChat((s) => s.messagesLoading);
   const stream = useChat((s) => s.stream);
   const error = useChat((s) => s.error);
+  const todos = useChat((s) => s.todos);
+  const approvals = useChat((s) => s.approvals);
   const loadSessions = useChat((s) => s.loadSessions);
   const chooseModel = useChat((s) => s.chooseModel);
   const stop = useChat((s) => s.stop);
@@ -59,21 +62,32 @@ export function ChatPage() {
   const streamingHere = Boolean(stream && stream.sessionId === activeSessionId);
 
   /* --------------------------- Event stream sekali -------------------------- */
-  // Pendaftaran harus idempoten terhadap StrictMode (effect dijalankan dua kali di dev):
-  // setiap pemasangan punya flag `cancelled` sendiri dan listener dilepas di cleanup,
-  // termasuk bila cleanup terjadi sebelum listenChat selesai (promise resolve belakangan).
+  // Pendaftaran idempoten terhadap StrictMode: setiap pemasangan punya flag `cancelled`
+  // sendiri dan listener dilepas di cleanup, termasuk bila promis listenChat selesai belakangan.
   useEffect(() => {
     let cancelled = false;
     let dispose: (() => void) | undefined;
+    let disposeApprovals: (() => void) | undefined;
     void listenChat({
       onStart: useChat.getState().onStart,
       onDelta: (e) => useChat.getState().onDelta(e, "text"),
       onReasoning: (e) => useChat.getState().onDelta(e, "reasoning"),
       onDone: useChat.getState().onDone,
       onError: useChat.getState().onError,
+      onStep: useChat.getState().onStep,
+      onToolCall: useChat.getState().onToolCall,
+      onToolResult: useChat.getState().onToolResult,
+      onTodos: useChat.getState().onTodos,
     }).then((fn) => {
       if (cancelled) fn();
       else dispose = fn;
+    });
+    void listenApprovals(
+      (e) => useChat.getState().onApproval(e),
+      (e) => useChat.getState().onApprovalDone(e),
+    ).then((fn) => {
+      if (cancelled) fn();
+      else disposeApprovals = fn;
     });
     void loadSessions().then(() => {
       const st = useChat.getState();
@@ -84,6 +98,7 @@ export function ChatPage() {
     return () => {
       cancelled = true;
       dispose?.();
+      disposeApprovals?.();
     };
   }, [loadSessions]);
 
@@ -112,7 +127,6 @@ export function ChatPage() {
     if (atBottom) scrollToBottom();
   }, [messages, atBottom, scrollToBottom]);
 
-  // Saat pindah sesi, langsung ke bawah.
   useLayoutEffect(() => {
     setAtBottom(true);
     const el = scrollRef.current;
@@ -213,7 +227,7 @@ export function ChatPage() {
                         <span className="flex min-w-0 flex-col items-start">
                           <span className="max-w-[250px] truncate text-[13px] text-text">{m.displayName}</span>
                           <span className="text-[12px] text-text-3">
-                            {formatTokensShort(m.contextWindow)} context Â· {formatTokensShort(m.maxOutput)} output
+                            {formatTokensShort(m.contextWindow)} context · {formatTokensShort(m.maxOutput)} output
                           </span>
                         </span>
                         {active && <Check size={14} className="shrink-0 text-accent-text" />}
@@ -240,15 +254,20 @@ export function ChatPage() {
 
         <div className="flex-1" />
 
-        <span
-          className="flex min-w-0 items-center gap-1.5 text-[12px] text-text-3"
-          title={workDir ? `Folder kerja: ${workDir}` : "Atur folder kerja di Pengaturan"}
+        <button
+          type="button"
+          className="btn btn-ghost h-8 min-w-0 max-w-[320px] gap-1.5 px-2"
+          onClick={() => {
+            useUi.getState().setSettingsIntent("work-dir");
+            setView("settings");
+          }}
+          title={workDir ? `Folder kerja: ${workDir}. Klik untuk mengubah.` : "Atur folder kerja di Pengaturan"}
         >
-          <FolderOpen size={14} className="shrink-0" />
-          <span className="max-w-[280px] truncate text-text-2">
+          <FolderOpen size={14} className="shrink-0 text-text-3" />
+          <span className="truncate text-[12px] text-text-2">
             {workDir ? workDir : "Folder kerja belum diatur"}
           </span>
-        </span>
+        </button>
       </div>
 
       {/* Area pesan */}
@@ -256,12 +275,12 @@ export function ChatPage() {
         <div className="flex flex-1 items-center justify-center overflow-y-auto px-6">
           <div className="w-full max-w-[640px]">
             <h1 className="text-[20px] font-semibold leading-snug text-text">Mulai percakapan baru</h1>
-            <p className="mt-2 max-w-[52ch] text-[14px] leading-relaxed text-text-2">
-              Tulis pertanyaan, tempel kode, atau minta penjelasan. Jawaban muncul di sini dan bisa
-              memakai Markdown lengkap dengan blok kode.
+            <p className="mt-2 max-w-[56ch] text-[14px] leading-relaxed text-text-2">
+              Tulis pertanyaan atau minta HomeGPT bekerja dengan file di folder kerja: membaca, membuat,
+              mengedit, menghapus, menjalankan perintah terminal, dan mengambil halaman web.
             </p>
             <p className="mt-4 text-[12px] text-text-3">
-              Model aktif: <span className="text-text-2">{selectedModel.model.displayName}</span> Â·{" "}
+              Model aktif: <span className="text-text-2">{selectedModel.model.displayName}</span> ·{" "}
               <span className="mono">{formatTokensShort(selectedModel.model.contextWindow)}</span> context
             </p>
           </div>
@@ -275,6 +294,8 @@ export function ChatPage() {
                   <MessageItem
                     message={m}
                     streaming={Boolean(stream && stream.messageId === m.id)}
+                    activeTool={stream && stream.messageId === m.id ? (stream.activeTool ?? null) : null}
+                    workDir={workDir}
                     onRegenerate={() => void useChat.getState().regenerate(m.id)}
                     onEdit={(text) => void useChat.getState().editUser(m.id, text)}
                     onFeedback={(v) => void useChat.getState().feedback(m.id, v)}
@@ -284,7 +305,7 @@ export function ChatPage() {
               {streamingHere && stream && messages.every((m) => m.id !== stream.messageId) && (
                 <div className="msg msg-assistant">
                   <div className="msg-role">HomeGPT</div>
-                  <p className="msg-waiting">Menunggu jawabanâ€¦</p>
+                  <p className="msg-waiting">{stream.activeTool ? `Menjalankan ${stream.activeTool}…` : "Menunggu jawaban…"}</p>
                 </div>
               )}
             </div>
@@ -325,16 +346,31 @@ export function ChatPage() {
         </div>
       )}
 
-      {/* Compositor */}
+      {/* Daftar tugas + composer */}
+      <div className="shrink-0 px-6">
+        <TodoPanel todos={todos} />
+      </div>
       <Composer
-        // Tanpa sesi aktif, mengetik dan mengirim akan otomatis membuat sesi baru.
         disabled={activeSession?.status === "archived"}
         disabledHint="Sesi ini diarsipkan. Mulai percakapan baru untuk mengirim pesan."
         streaming={streamingHere}
         onStop={() => void stop()}
         onSend={(text) => void useChat.getState().send(text)}
       />
+
+      {/* Dialog izin tool (pojok kanan bawah, bertumpuk bila lebih dari satu) */}
+      <TodoPanel todos={todos} />
+
+      {/* Dialog izin tool (pojok kanan bawah, bertumpuk bila lebih dari satu) */}
+      {approvals.length > 0 && (
+        <div className="pointer-events-none fixed bottom-4 right-4 z-40 flex w-[380px] max-w-[calc(100vw-32px)] flex-col gap-2">
+          {approvals.map((r) => (
+            <div key={r.requestId} className="pointer-events-auto">
+              <ApprovalDialog request={r} />
+            </div>
+          ))}
+        </div>
+      )}
     </section>
   );
 }
-

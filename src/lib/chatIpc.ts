@@ -1,4 +1,12 @@
-import type { ChatMessageDto, SessionDto, SendAck, SendInput } from "../lib/types";
+import type {
+  ActivityDto,
+  ApprovalRequest,
+  ChatMessageDto,
+  SendAck,
+  SendInput,
+  SessionDto,
+  TodoItem,
+} from "../lib/types";
 import { call, isTauri } from "../lib/ipc";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
@@ -9,6 +17,7 @@ export const sessionCreate = (title?: string) => call<SessionDto>("session_creat
 export const sessionRename = (id: string, title: string) => call<SessionDto>("session_rename", { id, title });
 export const sessionDelete = (id: string) => call<void>("session_delete", { id });
 export const sessionSetModel = (id: string, modelId: string) => call<SessionDto>("session_set_model", { id, modelId });
+export const sessionTodos = (sessionId: string) => call<TodoItem[]>("session_todos", { sessionId });
 export const messagesList = (sessionId: string) => call<ChatMessageDto[]>("messages_list", { sessionId });
 export const messageFeedback = (messageId: string, value: number) =>
   call<void>("message_feedback", { messageId, value });
@@ -16,6 +25,19 @@ export const chatSend = (input: SendInput) => call<SendAck>("chat_send", { input
 export const chatStop = (sessionId: string) => call<boolean>("chat_stop", { sessionId });
 export const chatEditUser = (sessionId: string, messageId: string, text: string) =>
   call<SendAck>("chat_edit_user", { sessionId, messageId, text });
+
+/* ------------------------------ Tools & activity --------------------------- */
+
+export const toolApprove = (requestId: string, approved: boolean) =>
+  call<boolean>("tool_approve", { requestId, approved });
+export const activityList = (filter?: { sessionId?: string | null; tool?: string | null; limit?: number }) =>
+  call<ActivityDto[]>("activity_list", {
+    sessionId: filter?.sessionId ?? null,
+    tool: filter?.tool ?? null,
+    limit: filter?.limit ?? 200,
+  });
+export const activityClear = () => call<void>("activity_clear");
+export const activityTools = () => call<{ tools: string[] }>("activity_tools");
 
 /* ------------------------------ Events stream ----------------------------- */
 
@@ -26,10 +48,13 @@ export interface ChatStartEvent {
   text: string;
   edited?: boolean;
 }
+/** Delta teks/reasoning. `textId` menunjuk bagian (part) yang sedang tumbuh; `done` menandai selesai. */
 export interface ChatDeltaEvent {
   sessionId: string;
   messageId: string;
+  textId: string;
   text: string;
+  done?: boolean;
 }
 export interface ChatDoneEvent {
   sessionId: string;
@@ -38,6 +63,7 @@ export interface ChatDoneEvent {
   outputTokens: number | null;
   cancelled: boolean;
   finishReason: string | null;
+  iterations: number;
 }
 export interface ChatErrorEvent {
   sessionId: string;
@@ -45,6 +71,39 @@ export interface ChatErrorEvent {
   code: string;
   message: string;
   retryable: boolean;
+}
+export interface ChatStepEvent {
+  sessionId: string;
+  messageId: string;
+  step: number;
+}
+export interface ToolCallEvent {
+  sessionId: string;
+  messageId: string;
+  partId: string;
+  callId: string;
+  tool: string;
+  args: unknown;
+  /** "running" saat mulai; "ok" | "error" | "cancelled" saat selesai. */
+  status?: string;
+}
+export interface ToolResultEvent {
+  sessionId: string;
+  messageId: string;
+  resultPartId: string;
+  callPartId: string;
+  callId: string;
+  tool: string;
+  status: "ok" | "error" | "cancelled";
+  ok: boolean;
+  cancelled: boolean;
+  preview: string;
+  output: string;
+  data: unknown;
+}
+export interface TodosEvent {
+  sessionId: string;
+  todos: TodoItem[];
 }
 
 async function safeListen<T>(event: string, handler: (payload: T) => void): Promise<UnlistenFn> {
@@ -58,9 +117,13 @@ export interface ChatListeners {
   onReasoning: (e: ChatDeltaEvent) => void;
   onDone: (e: ChatDoneEvent) => void;
   onError: (e: ChatErrorEvent) => void;
+  onStep: (e: ChatStepEvent) => void;
+  onToolCall: (e: ToolCallEvent) => void;
+  onToolResult: (e: ToolResultEvent) => void;
+  onTodos: (e: TodosEvent) => void;
 }
 
-/** Daftarkan semua listener event chat; mengembalikan fungsi untuk melepas semuanya. */
+/** Daftar semua listener event chat; mengembalikan fungsi untuk melepas semuanya. */
 export async function listenChat(l: ChatListeners): Promise<() => void> {
   const unlisteners = await Promise.all([
     safeListen("chat:start", l.onStart),
@@ -68,8 +131,29 @@ export async function listenChat(l: ChatListeners): Promise<() => void> {
     safeListen("chat:reasoning", l.onReasoning),
     safeListen("chat:done", l.onDone),
     safeListen("chat:error", l.onError),
+    safeListen("chat:step", l.onStep),
+    safeListen("chat:toolcall", l.onToolCall),
+    safeListen("chat:toolresult", l.onToolResult),
+    safeListen("chat:todos", l.onTodos),
   ]);
   return () => unlisteners.forEach((u) => u());
+}
+
+/** Listener permintaan izin tool + jawaban selesai. */
+export async function listenApprovals(
+  onRequest: (e: ApprovalRequest) => void,
+  onDone: (e: { requestId: string }) => void,
+): Promise<() => void> {
+  const unlisteners = await Promise.all([
+    safeListen("tool:approve", onRequest),
+    safeListen("tool:approve:done", onDone),
+  ]);
+  return () => unlisteners.forEach((u) => u());
+}
+
+/** Berlangganan perubahan log aktivitas. */
+export async function listenActivity(onChange: () => void): Promise<() => void> {
+  return safeListen("activity:changed", onChange);
 }
 
 export type { ChatMessageDto };

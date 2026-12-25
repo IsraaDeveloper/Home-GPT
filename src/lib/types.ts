@@ -124,6 +124,30 @@ export interface SendAck {
   assistantMessageId: string;
 }
 
+export interface TodoItem {
+  text: string;
+  status: "pending" | "in_progress" | "done" | "cancelled";
+}
+
+export interface ActivityDto {
+  id: string;
+  sessionId: string | null;
+  sessionTitle: string | null;
+  ts: string;
+  tool: string;
+  argsJson: string;
+  ok: boolean;
+  summary: string;
+  durationMs: number;
+}
+
+export interface ApprovalRequest {
+  requestId: string;
+  sessionId: string | null;
+  action: string;
+  target: string;
+}
+
 /** Format angka dengan pemisah ribuan Indonesia: 128000 -> "128.000". */
 export function formatNumber(n: number): string {
   return n.toLocaleString("id-ID");

@@ -34,6 +34,7 @@ pub fn default_db_path() -> PathBuf {
 const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0001_init.sql"),
     include_str!("migrations/0002_chat.sql"),
+    include_str!("migrations/0003_tools.sql"),
 ];
 
 pub fn migrate(conn: &Connection) -> AppResult<()> {
