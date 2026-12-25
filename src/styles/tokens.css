@@ -1,0 +1,126 @@
+/* ==========================================================================
+   HomeGPT design tokens
+   Palette netral-hangat, satu aksen (burnt ochre). Tanpa gradien, tanpa glow.
+   Kontras: --text di --bg ~15:1, --text-2 ~7.4:1, --text-3 ~4.3:1.
+   ========================================================================== */
+
+:root,
+[data-theme="dark"] {
+  /* Surface ramp: makin tinggi = makin terang */
+  --bg: #0f0f11;
+  --surface-1: #161618;
+  --surface-2: #1c1c1f;
+  --surface-3: #232327;
+  --surface-hover: #202024;
+  --surface-active: #26262b;
+
+  /* Garis */
+  --line: #2a2a2e;
+  --line-strong: #3a3a40;
+
+  /* Teks */
+  --text: #ececef;
+  --text-2: #a7a7ae;
+  --text-3: #87878f;
+
+  /* Aksen: burnt ochre */
+  --accent: #c9682f;
+  --accent-hover: #d4763d;
+  --accent-active: #b55c28;
+  --accent-text: #e9a273;
+  --accent-soft: rgba(201, 104, 47, 0.14);
+  --on-accent: #150c07;
+
+  /* Semantik, diturunkan ke temperature palette */
+  --ok: #4e9a5f;
+  --warn: #c9974b;
+  --err: #d9564b;
+  --ok-soft: rgba(78, 154, 95, 0.13);
+  --warn-soft: rgba(201, 151, 75, 0.13);
+  --err-soft: rgba(217, 86, 75, 0.13);
+
+  --sel: rgba(201, 104, 47, 0.26);
+
+  /* Radius: satu skala kecil */
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 8px;
+
+  /* Elevasi: netral, tanpa warna */
+  --shadow-pop: 0 2px 8px rgba(0, 0, 0, 0.45);
+  --shadow-modal: 0 10px 30px rgba(0, 0, 0, 0.55);
+
+  /* Tipografi */
+  --font-sans: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+
+  /* Motion */
+  --ease: cubic-bezier(0.2, 0.7, 0.3, 1);
+  --t-fast: 120ms;
+  --t-base: 140ms;
+  --t-slow: 180ms;
+
+  color-scheme: dark;
+}
+
+/* Placeholder light theme untuk tab Tampilan; belum diaktifkan di M0. */
+[data-theme="light"] {
+  --bg: #f6f6f4;
+  --surface-1: #efefec;
+  --surface-2: #e8e8e4;
+  --surface-3: #ffffff;
+  --surface-hover: #e4e4e0;
+  --surface-active: #dcdcd8;
+  --line: #d8d8d3;
+  --line-strong: #bdbdb6;
+  --text: #18181b;
+  --text-2: #4a4a52;
+  --text-3: #6b6b73;
+  --accent: #b55c28;
+  --accent-hover: #a25122;
+  --accent-active: #8c451c;
+  --accent-text: #8c451c;
+  --accent-soft: rgba(181, 92, 40, 0.12);
+  --on-accent: #ffffff;
+  --shadow-pop: 0 2px 8px rgba(0, 0, 0, 0.12);
+  --shadow-modal: 0 10px 30px rgba(0, 0, 0, 0.18);
+  color-scheme: light;
+}
+
+/* Tailwind v4: petakan token ke utility (bg-bg, text-text-2, border-line, ...) */
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface-1: var(--surface-1);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-surface-hover: var(--surface-hover);
+  --color-surface-active: var(--surface-active);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-text: var(--text);
+  --color-text-2: var(--text-2);
+  --color-text-3: var(--text-3);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-active: var(--accent-active);
+  --color-accent-text: var(--accent-text);
+  --color-accent-soft: var(--accent-soft);
+  --color-on-accent: var(--on-accent);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-err: var(--err);
+  --color-ok-soft: var(--ok-soft);
+  --color-warn-soft: var(--warn-soft);
+  --color-err-soft: var(--err-soft);
+  --color-sel: var(--sel);
+
+  --radius-sm: var(--r-sm);
+  --radius-md: var(--r-md);
+  --radius-lg: var(--r-lg);
+
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+
+  --shadow-pop: var(--shadow-pop);
+  --shadow-modal: var(--shadow-modal);
+}
