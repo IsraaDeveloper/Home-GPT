@@ -8,7 +8,7 @@ import { CompactSummaryBlock } from "./CompactSummaryBlock";
 interface Props {
   message: ChatMessageDto;
   streaming: boolean;
-  /** Label langkah yang sedang berjalan (mis. "Menjalankan run_command…"). */
+  /** Label langkah yang sedang berjalan (mis. "Menjalankan run_command...."). */
   activeTool?: string | null;
   workDir: string | null;
   onRegenerate: () => void;
@@ -168,7 +168,7 @@ export function MessageItem({ message, streaming, activeTool, workDir, onRegener
           const running = streaming && item === lastItem;
           return (
             <details key={item.key} className="md-thinking" open={running || undefined}>
-              <summary>{running ? "Sedang berpikir…" : "Pikiran model"}</summary>
+              <summary>{running ? "Sedang berpikir...." : "Pikiran model"}</summary>
               <div className="md selectable">{item.text}</div>
             </details>
           );
@@ -186,10 +186,10 @@ export function MessageItem({ message, streaming, activeTool, workDir, onRegener
       })}
 
       {awaitingFirst && (
-        <p className="msg-waiting">{activeTool ? `Menjalankan ${activeTool}…` : "Menunggu jawaban…"}</p>
+        <p className="msg-waiting">{activeTool ? `Menjalankan ${activeTool}…` : "Menunggu jawaban...."}</p>
       )}
       {!awaitingFirst && streaming && lastItem?.kind === "tool" && !lastItem.result && (
-        <p className="msg-waiting mono">{activeTool ? `Menjalankan ${activeTool}…` : "Memproses hasil tool…"}</p>
+        <p className="msg-waiting mono">{activeTool ? `Menjalankan ${activeTool}…` : "Memproses hasil tool...."}</p>
       )}
       {!streaming && items.length === 0 && <p className="msg-empty">Jawaban kosong.</p>}
 
