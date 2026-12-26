@@ -128,7 +128,7 @@ mod tests {
     #[test]
     fn plain_chat_history() {
         let conn = temp_conn();
-        let s = create_session(&conn, None).unwrap();
+        let s = create_session(&conn, None, None).unwrap();
         insert_message(&conn, &s.id, "user", "u1").unwrap();
         append_part(&conn, "u1", "text", "halo", None, None, None).unwrap();
         insert_message(&conn, &s.id, "assistant", "a1").unwrap();
@@ -142,7 +142,7 @@ mod tests {
     #[test]
     fn tool_loop_history_is_split_into_provider_turns() {
         let conn = temp_conn();
-        let s = create_session(&conn, None).unwrap();
+        let s = create_session(&conn, None, None).unwrap();
         insert_message(&conn, &s.id, "user", "u1").unwrap();
         append_part(&conn, "u1", "text", "baca a.txt", None, None, None).unwrap();
         insert_message(&conn, &s.id, "assistant", "a1").unwrap();
@@ -197,7 +197,7 @@ mod tests {
     #[test]
     fn two_tool_rounds_in_one_assistant_message() {
         let conn = temp_conn();
-        let s = create_session(&conn, None).unwrap();
+        let s = create_session(&conn, None, None).unwrap();
         insert_message(&conn, &s.id, "user", "u1").unwrap();
         append_part(&conn, "u1", "text", "kerja", None, None, None).unwrap();
         insert_message(&conn, &s.id, "assistant", "a1").unwrap();

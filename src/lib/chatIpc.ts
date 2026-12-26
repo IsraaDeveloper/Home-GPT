@@ -15,7 +15,8 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 /* ------------------------------ Sessions IPC ------------------------------ */
 
 export const sessionsList = () => call<SessionDto[]>("sessions_list");
-export const sessionCreate = (title?: string) => call<SessionDto>("session_create", { title: title ?? null });
+export const sessionCreate = (title?: string, workDir?: string | null) => call<SessionDto>("session_create", { title: title ?? null, workDir: workDir ?? null });
+export const sessionSetWorkDir = (id: string, workDir: string | null) => call<SessionDto>("session_set_work_dir", { id, workDir });
 export const sessionRename = (id: string, title: string) => call<SessionDto>("session_rename", { id, title });
 export const sessionDelete = (id: string) => call<void>("session_delete", { id });
 export const sessionSetModel = (id: string, modelId: string) => call<SessionDto>("session_set_model", { id, modelId });

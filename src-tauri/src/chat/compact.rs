@@ -353,8 +353,8 @@ pub fn run_compact_core(db: &Db, http: &reqwest::Client, session_id: &str) -> Ap
         conn.execute_batch("BEGIN;")?;
         let result = (|| -> AppResult<()> {
             conn.execute(
-                "INSERT INTO sessions (id, title, model_id, status, parent_session_id, created_at, updated_at, compact_summary_tokens)
-                 VALUES (?1, ?2, ?3, 'active', ?4, ?5, ?5, ?6)",
+                "INSERT INTO sessions (id, title, model_id, status, parent_session_id, created_at, updated_at, compact_summary_tokens, work_dir)
+                 VALUES (?1, ?2, ?3, 'active', ?4, ?5, ?5, ?6, (SELECT work_dir FROM sessions WHERE id = ?4))",
                 params![new_session_id, new_title, model_pk, session_id, now, summary_tokens],
             )?;
             // Pesan pertama: konteks ringkasan (role user agar kompatibel dengan kedua API).

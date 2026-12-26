@@ -43,11 +43,17 @@ pub async fn sessions_list(db: State<'_, Db>) -> AppResult<Vec<SessionDto>> {
 }
 
 #[tauri::command]
-pub async fn session_create(db: State<'_, Db>, title: Option<String>) -> AppResult<SessionDto> {
+pub async fn session_create(db: State<'_, Db>, title: Option<String>, work_dir: Option<String>) -> AppResult<SessionDto> {
     // Ambil default di luar db.with: Mutex SQLite tidak reentrant.
     let default_pk = first_default_model_pk(&db)?;
+    let fallback_work_dir = work_dir
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+        .or_else(|| Some(default_work_dir(&db)));
     db.with(|conn| {
-        let mut s = store::create_session(conn, title.as_deref())?;
+        let mut s = store::create_session(conn, title.as_deref(), fallback_work_dir.as_deref())?;
         if let Some(pk) = default_pk {
             s = store::set_session_model(conn, &s.id, &pk)?;
         }
@@ -82,6 +88,11 @@ pub async fn session_set_model(db: State<'_, Db>, id: String, model_id: String) 
         }
         store::set_session_model(conn, &id, &model_id)
     })
+}
+
+#[tauri::command]
+pub async fn session_set_work_dir(db: State<'_, Db>, id: String, work_dir: Option<String>) -> AppResult<SessionDto> {
+    db.with(|conn| store::set_session_work_dir(conn, &id, work_dir.as_deref()))
 }
 
 #[tauri::command]
@@ -145,7 +156,7 @@ pub async fn session_todos(db: State<'_, Db>, session_id: String) -> AppResult<V
 
 /* ------------------------------ Konteks & compact ----------------------------- */
 
-fn read_work_dir(db: &Db) -> String {
+fn default_work_dir(db: &Db) -> String {
     db.with(|conn| {
         let v: Option<String> = conn
             .query_row("SELECT value FROM settings WHERE key = 'work_dir'", [], |r| r.get(0))
@@ -161,11 +172,14 @@ fn read_work_dir(db: &Db) -> String {
 /// Status konteks sesi (meter di header chat). Dihitung ulang dari DB setiap kali diminta.
 #[tauri::command]
 pub async fn context_get(db: State<'_, Db>, session_id: String) -> AppResult<Option<ContextStatus>> {
-    let work_dir = read_work_dir(&db);
     db.with(|conn| {
-        let model_pk: Option<String> = conn
-            .query_row("SELECT model_id FROM sessions WHERE id = ?1", rusqlite::params![session_id], |r| r.get(0))
+        let row: Option<(Option<String>, Option<String>)> = conn
+            .query_row("SELECT model_id, work_dir FROM sessions WHERE id = ?1", rusqlite::params![session_id], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()?;
+        let (model_pk, session_work_dir) = row.unwrap_or((None, None));
+        let work_dir = session_work_dir
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| default_work_dir(&db));
         Ok(crate::chat::context::session_context(conn, &session_id, model_pk.as_deref(), &work_dir))
     })
 }

@@ -55,7 +55,8 @@ interface ChatState {
 
   loadSessions: () => Promise<void>;
   openSession: (id: string | null) => Promise<void>;
-  newSession: () => Promise<string | null>;
+  newSession: (workDir?: string | null) => Promise<string | null>;
+  setSessionWorkDir: (workDir: string | null) => Promise<void>;
   renameSession: (id: string, title: string) => Promise<void>;
   deleteSession: (id: string) => Promise<void>;
   chooseModel: (modelPk: string) => Promise<void>;
@@ -261,9 +262,9 @@ export const useChat = create<ChatState>((set, get) => ({
     void get().refreshContext();
   },
 
-  newSession: async () => {
+  newSession: async (workDir) => {
     try {
-      const s = await ipc.sessionCreate();
+      const s = await ipc.sessionCreate(undefined, workDir ?? null);
       set((st) => ({
         sessions: [s, ...st.sessions.filter((x) => x.id !== s.id)],
         activeSessionId: s.id,
@@ -276,6 +277,25 @@ export const useChat = create<ChatState>((set, get) => ({
       return s.id;
     } catch {
       return null;
+    }
+  },
+
+  setSessionWorkDir: async (workDir) => {
+    const id = get().activeSessionId;
+    if (!id) return;
+    try {
+      const s = await ipc.sessionSetWorkDir(id, workDir);
+      set((st) => ({ sessions: replaceSession(st.sessions, s) }));
+      void get().refreshContext();
+    } catch (e) {
+      set({
+        error: {
+          message: e instanceof Error ? e.message : "Gagal mengubah folder kerja sesi.",
+          code: "workdir",
+          retryable: false,
+          assistantMessageId: null,
+        },
+      });
     }
   },
 
@@ -327,12 +347,26 @@ export const useChat = create<ChatState>((set, get) => ({
     if (!trimmed || get().stream) return;
     let id = get().activeSessionId;
     if (!id) {
-      id = await get().newSession();
+      // Sesi baru wajib punya workspace sendiri.
+      const { pickFolder, settingsGet } = await import("../lib/ipc");
+      const def = await settingsGet("work_dir").catch(() => null);
+      const picked = await pickFolder("Pilih folder kerja untuk sesi baru", def);
+      if (!picked) return;
+      id = await get().newSession(picked);
       if (!id) return;
+    } else {
+      const active = get().sessions.find((s) => s.id === id);
+      if (active && !active.workDir) {
+        const { pickFolder, settingsGet } = await import("../lib/ipc");
+        const def = await settingsGet("work_dir").catch(() => null);
+        const picked = await pickFolder("Pilih folder kerja untuk sesi ini", def);
+        if (!picked) return;
+        await get().setSessionWorkDir(picked);
+      }
     }
     set({ error: null });
     try {
-      await ipc.chatSend({ sessionId: id, text: trimmed });
+      await ipc.chatSend({ sessionId: id!, text: trimmed });
     } catch (e) {
       set({
         error: {

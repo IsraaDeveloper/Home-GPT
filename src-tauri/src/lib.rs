@@ -78,6 +78,7 @@ pub fn run() {
             chat::commands::session_rename,
             chat::commands::session_delete,
             chat::commands::session_set_model,
+            chat::commands::session_set_work_dir,
             chat::commands::session_todos,
             chat::commands::messages_list,
             chat::commands::message_feedback,

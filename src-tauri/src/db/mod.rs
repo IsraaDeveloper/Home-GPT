@@ -37,6 +37,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0003_tools.sql"),
     include_str!("migrations/0004_context.sql"),
     include_str!("migrations/0005_memory.sql"),
+    include_str!("migrations/0006_session_workspace.sql"),
 ];
 
 pub fn migrate(conn: &Connection) -> AppResult<()> {

@@ -18,6 +18,8 @@ pub struct SessionDto {
     pub last_message: Option<String>,
     /// Token ringkasan compact (hanya diisi untuk sesi lanjutan hasil compact).
     pub compact_summary_tokens: Option<i64>,
+    /// Folder kerja (workspace) khusus sesi ini.
+    pub work_dir: Option<String>,
 }
 
 /// Ekspresi SQL cuplikan pesan terakhir: abaikan konteks ringkasan compact dan pesan yang
@@ -51,13 +53,14 @@ pub struct MessageDto {
     pub parts: Vec<PartDto>,
 }
 
-pub fn create_session(conn: &Connection, title: Option<&str>) -> AppResult<SessionDto> {
+pub fn create_session(conn: &Connection, title: Option<&str>, work_dir: Option<&str>) -> AppResult<SessionDto> {
     let now = now_iso();
     let id = uuid::Uuid::new_v4().to_string();
     let title = title.map(|t| t.trim()).filter(|t| !t.is_empty()).unwrap_or("Percakapan baru");
+    let work_dir = work_dir.map(|s| s.trim()).filter(|s| !s.is_empty());
     conn.execute(
-        "INSERT INTO sessions (id, title, created_at, updated_at) VALUES (?1, ?2, ?3, ?3)",
-        params![id, title, now],
+        "INSERT INTO sessions (id, title, created_at, updated_at, work_dir) VALUES (?1, ?2, ?3, ?3, ?4)",
+        params![id, title, now, work_dir],
     )?;
     get_session(conn, &id)
 }
@@ -67,7 +70,8 @@ pub fn get_session(conn: &Connection, id: &str) -> AppResult<SessionDto> {
         "SELECT s.id, s.title, s.model_id, s.status, s.parent_session_id, s.compacted_into, s.created_at, s.updated_at,
                 (SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id),
                 {},
-                s.compact_summary_tokens
+                s.compact_summary_tokens,
+                s.work_dir
          FROM sessions s WHERE s.id = ?1",
         LAST_TEXT_SQL
     );
@@ -88,6 +92,7 @@ fn map_session_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<SessionDto> {
         message_count: r.get(8)?,
         last_message: r.get(9)?,
         compact_summary_tokens: r.get(10)?,
+        work_dir: r.get(11)?,
     })
 }
 
@@ -96,7 +101,8 @@ pub fn list_sessions(conn: &Connection) -> AppResult<Vec<SessionDto>> {
         "SELECT s.id, s.title, s.model_id, s.status, s.parent_session_id, s.compacted_into, s.created_at, s.updated_at,
                 (SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id),
                 {},
-                s.compact_summary_tokens
+                s.compact_summary_tokens,
+                s.work_dir
          FROM sessions s ORDER BY s.updated_at DESC, s.created_at DESC",
         LAST_TEXT_SQL
     );
@@ -129,6 +135,18 @@ pub fn set_session_model(conn: &Connection, id: &str, model_pk: &str) -> AppResu
     let affected = conn.execute(
         "UPDATE sessions SET model_id = ?1, updated_at = ?2 WHERE id = ?3",
         params![model_pk, now_iso(), id],
+    )?;
+    if affected == 0 {
+        return Err(AppError::not_found("Sesi tidak ditemukan."));
+    }
+    get_session(conn, id)
+}
+
+pub fn set_session_work_dir(conn: &Connection, id: &str, work_dir: Option<&str>) -> AppResult<SessionDto> {
+    let work_dir = work_dir.map(|s| s.trim()).filter(|s| !s.is_empty());
+    let affected = conn.execute(
+        "UPDATE sessions SET work_dir = ?1, updated_at = ?2 WHERE id = ?3",
+        params![work_dir, now_iso(), id],
     )?;
     if affected == 0 {
         return Err(AppError::not_found("Sesi tidak ditemukan."));
@@ -391,7 +409,8 @@ mod tests {
     #[test]
     fn session_crud_and_message_flow() {
         let conn = temp_conn();
-        let s = create_session(&conn, None).unwrap();
+        let s = create_session(&conn, None, Some("C:/tmp/ws")).unwrap();
+        assert_eq!(s.work_dir.as_deref(), Some("C:/tmp/ws"));
         assert_eq!(s.title, "Percakapan baru");
 
         insert_message(&conn, &s.id, "user", "u1").unwrap();
@@ -427,7 +446,7 @@ mod tests {
     #[test]
     fn delete_from_message_keeps_prefix() {
         let conn = temp_conn();
-        let s = create_session(&conn, Some("Tes")).unwrap();
+        let s = create_session(&conn, Some("Tes"), None).unwrap();
         for (id, role) in [("u1", "user"), ("a1", "assistant"), ("u2", "user"), ("a2", "assistant")] {
             insert_message(&conn, &s.id, role, id).unwrap();
             append_part(&conn, id, "text", id, None, None, None).unwrap();

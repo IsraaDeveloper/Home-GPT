@@ -90,6 +90,7 @@ export interface SessionDto {
   updatedAt: string;
   messageCount: number;
   lastMessage: string | null;
+  workDir: string | null;
 }
 
 export interface PartDto {

@@ -292,10 +292,9 @@ export function WorkDirSection({ highlight = false }: { highlight?: boolean }) {
 
   return (
     <section className={"border-t border-line pt-5 transition-colors duration-200 ease-[var(--ease)] " + (highlight ? "rounded-sm bg-surface-1 px-3 pb-3 outline outline-1 outline-accent" : "")}>
-      <h3 className="text-[14px] font-semibold text-text">Folder kerja</h3>
+      <h3 className="text-[14px] font-semibold text-text">Folder kerja default</h3>
       <p className="mt-0.5 max-w-[62ch] text-[12px] leading-snug text-text-3">
-        HomeGPT bebas membaca dan mengubah file di dalam folder ini. Di luar folder ini, dia tetap minta
-        izin sebelum menulis atau menjalankan terminal.
+        Dipakai sebagai saran saat memulai sesi baru. Setiap sesi punya folder kerja sendiri (dipilih saat sesi dibuat, bisa diganti dari header chat).
       </p>
       <div className="mt-3 flex items-center gap-2">
         <button type="button" className="btn btn-secondary" onClick={choose}>

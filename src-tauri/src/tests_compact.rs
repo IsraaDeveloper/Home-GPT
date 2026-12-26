@@ -99,7 +99,7 @@ fn seed(db: &Db, context_window: i64, summary_chars: usize) -> (String, String) 
 
     let (session_id, _) = db
         .with(|conn| {
-            let s = store::create_session(conn, Some("Proyek laporan"))?;
+            let s = store::create_session(conn, Some("Proyek laporan"), None)?;
             store::set_session_model(conn, &s.id, &model_pk)?;
             // Transkrip: user, assistant dengan tool call + hasil, assistant final.
             store::insert_message(conn, &s.id, "user", "u1")?;
@@ -167,7 +167,7 @@ fn compact_of_archived_or_empty_session_is_rejected() {
     assert!(err.message.contains("diarsipkan"), "{}", err.message);
 
     // Sesi kosong → ditolak.
-    let empty = db.with(|c| store::create_session(c, Some("Kosong"))).unwrap();
+    let empty = db.with(|c| store::create_session(c, Some("Kosong"), None)).unwrap();
     let err = run_compact_core(&db, &http, &empty.id).unwrap_err();
     assert!(err.message.contains("Belum ada isi"), "{}", err.message);
 }
@@ -201,7 +201,7 @@ fn compact_rejects_second_summary_when_context_small() {
     let model_pk = saved.models[0].id.clone();
     let session_id = db
         .with(|conn| {
-            let s = store::create_session(conn, Some("Panjang"))?;
+            let s = store::create_session(conn, Some("Panjang"), None)?;
             store::set_session_model(conn, &s.id, &model_pk)?;
             for i in 0..14 {
                 let uid = format!("u{i}");
@@ -279,7 +279,7 @@ fn context_status_reflects_conversation_size_and_blocking() {
     let wide_pk = saved_wide.models[0].id.clone();
     let s2 = db
         .with(|conn| {
-            let s = store::create_session(conn, Some("Lebar"))?;
+            let s = store::create_session(conn, Some("Lebar"), None)?;
             store::set_session_model(conn, &s.id, &wide_pk)?;
             store::insert_message(conn, &s.id, "user", "wu1")?;
             store::append_part(conn, "wu1", "text", "Halo", None, None, None)?;

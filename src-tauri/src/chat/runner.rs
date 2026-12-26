@@ -267,9 +267,18 @@ fn run_turn_inner(deps: &TurnDeps<'_>, session_id: &str, assistant_message_id: &
     let max_output = crate::chat::tokens::effective_max_output(resolved.model.context_window, resolved.model.max_output);
     let context_window = resolved.model.context_window.max(1);
 
-    let work_dir = read_setting(db, "work_dir").unwrap_or_else(|| {
-        dirs::home_dir().map(|h| h.to_string_lossy().to_string()).unwrap_or_else(|| ".".into())
-    });
+    let work_dir = db
+        .with(|conn| {
+            let v: Option<String> = conn
+                .query_row("SELECT work_dir FROM sessions WHERE id = ?1", rusqlite::params![session_id], |r| r.get(0))
+                .ok();
+            Ok(v)
+        })
+        .ok()
+        .flatten()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| read_setting(db, "work_dir"))
+        .unwrap_or_else(|| dirs::home_dir().map(|h| h.to_string_lossy().to_string()).unwrap_or_else(|| ".".into()));
     let work_path = std::path::PathBuf::from(&work_dir);
     let policy = Policy::new(vec![work_path.clone()]);
     let approver = make_approver(app.clone(), deps.approvals.clone(), session_id.to_string(), cancel.clone());

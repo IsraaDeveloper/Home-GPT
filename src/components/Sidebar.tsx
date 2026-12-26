@@ -12,7 +12,6 @@ export function Sidebar() {
   const activeSessionId = useChat((s) => s.activeSessionId);
   const stream = useChat((s) => s.stream);
   const openSession = useChat((s) => s.openSession);
-  const newSession = useChat((s) => s.newSession);
   const renameSession = useChat((s) => s.renameSession);
   const deleteSession = useChat((s) => s.deleteSession);
 
@@ -75,8 +74,16 @@ export function Sidebar() {
         <button
           type="button"
           className="btn btn-secondary h-8 w-full justify-start gap-2 text-[13px]"
-          onClick={() => void newSession()}
-          title="Mulai percakapan baru"
+          onClick={() => {
+            void (async () => {
+              const { pickFolder, settingsGet } = await import("../lib/ipc");
+              const def = await settingsGet("work_dir").catch(() => null);
+              const picked = await pickFolder("Pilih folder kerja untuk sesi baru", def);
+              if (!picked) return;
+              await useChat.getState().newSession(picked);
+            })();
+          }}
+          title="Mulai percakapan baru (pilih folder kerja)"
         >
           <Plus size={14} />
           Percakapan baru

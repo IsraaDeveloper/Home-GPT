@@ -51,11 +51,12 @@ export function ChatPage() {
   const [ctxOpen, setCtxOpen] = useState(false);
   /** Banner konteks penuh bisa disembunyikan sementara ("Nanti") sampai user mencoba kirim lagi. */
   const [bannerDismissed, setBannerDismissed] = useState(false);
-  const [workDir, setWorkDir] = useState<string | null>(null);
+  const [defaultWorkDir, setDefaultWorkDir] = useState<string | null>(null);
   const [atBottom, setAtBottom] = useState(true);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const activeSession = sessions.find((s) => s.id === activeSessionId) ?? null;
+  const workDir = activeSession ? (activeSession.workDir ?? null) : defaultWorkDir;
   const defaultModel = pickDefaultModel(providers);
   const sessionModelPk = activeSession?.modelId ?? defaultModel?.model.id ?? null;
   const selectedModel = (() => {
@@ -136,7 +137,7 @@ export function ChatPage() {
 
   useEffect(() => {
     settingsGet("work_dir")
-      .then(setWorkDir)
+      .then(setDefaultWorkDir)
       .catch(() => undefined);
   }, []);
 
@@ -303,14 +304,21 @@ export function ChatPage() {
           type="button"
           className="btn btn-ghost h-8 min-w-0 max-w-[280px] gap-1.5 px-2"
           onClick={() => {
+            if (activeSessionId) {
+              void (async () => {
+                const picked = await (await import("../lib/ipc")).pickFolder("Pilih folder kerja sesi ini", workDir);
+                if (picked) void useChat.getState().setSessionWorkDir(picked);
+              })();
+              return;
+            }
             useUi.getState().setSettingsIntent("work-dir");
             setView("settings");
           }}
-          title={workDir ? `Folder kerja: ${workDir}. Klik untuk mengubah.` : "Atur folder kerja di Pengaturan"}
+          title={activeSessionId ? (workDir ? `Folder kerja sesi ini: ${workDir}. Klik untuk mengganti.` : "Pilih folder kerja untuk sesi ini") : "Atur folder kerja default di Pengaturan"}
         >
           <FolderOpen size={14} className="shrink-0 text-text-3" />
           <span className="truncate text-[12px] text-text-2">
-            {workDir ? workDir : "Folder kerja belum diatur"}
+            {workDir ? workDir : "Pilih folder kerja sesi"}
           </span>
         </button>
       </div>
@@ -321,9 +329,29 @@ export function ChatPage() {
           <div className="w-full max-w-[640px]">
             <h1 className="text-[20px] font-semibold leading-snug text-text">Mulai percakapan baru</h1>
             <p className="mt-2 max-w-[56ch] text-[14px] leading-relaxed text-text-2">
-              Tulis pertanyaan atau minta HomeGPT bekerja dengan file di folder kerja: membaca, membuat,
+              Pilih folder kerja untuk sesi ini, lalu tulis pertanyaan atau minta HomeGPT bekerja dengan file: membaca, membuat,
               mengedit, menghapus, menjalankan perintah terminal, dan mengambil halaman web.
             </p>
+            {!workDir && (
+              <button
+                type="button"
+                className="btn btn-secondary mt-4"
+                onClick={() => {
+                  void (async () => {
+                    const picked = await (await import("../lib/ipc")).pickFolder("Pilih folder kerja sesi ini", defaultWorkDir);
+                    if (!picked) return;
+                    if (activeSessionId) {
+                      void useChat.getState().setSessionWorkDir(picked);
+                    } else {
+                      await useChat.getState().newSession(picked);
+                    }
+                  })();
+                }}
+              >
+                <FolderOpen size={14} />
+                Pilih folder kerja sesi
+              </button>
+            )}
             <p className="mt-4 text-[12px] text-text-3">
               Model aktif: <span className="text-text-2">{selectedModel.model.displayName}</span> {" "}
               <span className="mono">{formatTokensShort(selectedModel.model.contextWindow)}</span> context

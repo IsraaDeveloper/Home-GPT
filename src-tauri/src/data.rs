@@ -53,6 +53,8 @@ pub struct ExportSession {
     pub status: String,
     pub created_at: String,
     pub updated_at: String,
+    #[serde(default)]
+    pub work_dir: Option<String>,
     pub messages: Vec<ExportMessage>,
 }
 
@@ -108,13 +110,13 @@ fn build_export(db: &Db) -> AppResult<ExportPayload> {
         }
 
         let mut s_stmt = conn.prepare(
-            "SELECT id, title, status, created_at, updated_at FROM sessions ORDER BY updated_at DESC",
+            "SELECT id, title, status, created_at, updated_at, work_dir FROM sessions ORDER BY updated_at DESC",
         )?;
-        let session_rows: Vec<(String, String, String, String, String)> = s_stmt
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?
+        let session_rows: Vec<(String, String, String, String, String, Option<String>)> = s_stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?
             .collect::<Result<Vec<_>, _>>()?;
         let mut sessions = Vec::new();
-        for (sid, title, status, created_at, updated_at) in session_rows {
+        for (sid, title, status, created_at, updated_at, work_dir) in session_rows {
             let mut m_stmt = conn.prepare(
                 "SELECT id, role, created_at, input_tokens, output_tokens, feedback, feedback_note FROM messages WHERE session_id = ?1 ORDER BY created_at ASC, rowid ASC",
             )?;
@@ -139,7 +141,7 @@ fn build_export(db: &Db) -> AppResult<ExportPayload> {
                     .collect::<Result<Vec<_>, _>>()?;
                 messages.push(ExportMessage { role, created_at: m_created, input_tokens, output_tokens, feedback, feedback_note, parts });
             }
-            sessions.push(ExportSession { title, status, created_at, updated_at, messages });
+            sessions.push(ExportSession { title, status, created_at, updated_at, work_dir, messages });
         }
 
         let mut mem_stmt = conn.prepare(
@@ -244,9 +246,9 @@ fn import_payload(db: &Db, payload: ExportPayload) -> AppResult<ImportResult> {
         for s in &payload.sessions {
             let sid = uuid::Uuid::new_v4().to_string();
             tx.execute(
-                "INSERT INTO sessions (id, title, model_id, status, parent_session_id, compacted_into, created_at, updated_at)
-                 VALUES (?1,?2,NULL,?3,NULL,NULL,?4,?5)",
-                rusqlite::params![sid, s.title, if s.status == "archived" { "archived" } else { "active" }, s.created_at, s.updated_at],
+                "INSERT INTO sessions (id, title, model_id, status, parent_session_id, compacted_into, created_at, updated_at, work_dir)
+                 VALUES (?1,?2,NULL,?3,NULL,NULL,?4,?5,?6)",
+                rusqlite::params![sid, s.title, if s.status == "archived" { "archived" } else { "active" }, s.created_at, s.updated_at, s.work_dir],
             )?;
             sessions_added += 1;
             for m in &s.messages {
