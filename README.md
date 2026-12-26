@@ -21,7 +21,7 @@ OpenAI-compatible atau Anthropic. Lihat [plan.md](plan.md) untuk rencana lengkap
       tanpa tools) → sesi lanjutan otomatis, sesi lama diarsipkan, ringkasan tampil sebagai blok
       yang bisa dilipat.
 - [ ] M5 — Memory & profil
-- [ ] M6 — Polish & installer
+- [x] **M6** — Polish & installer: pencarian sesi, export/import/reset data, tab Data, perapihan UI/teks, build installer NSIS
 
 ## Menjalankan
 
