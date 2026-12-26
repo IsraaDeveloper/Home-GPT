@@ -160,8 +160,10 @@ export function Sidebar() {
                           }
                           const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
                           const menuW = 150;
+                          const menuH = 84; // perkiraan 2 item
                           const left = Math.max(8, Math.min(r.right - menuW, window.innerWidth - menuW - 8));
-                          setMenu({ id: s.id, top: r.bottom + 4, left });
+                          const top = Math.max(8, Math.min(r.bottom + 4, window.innerHeight - menuH - 8));
+                          setMenu({ id: s.id, top, left });
                         }}
                         title="Opsi percakapan"
                         aria-label={`Opsi untuk ${s.title}`}

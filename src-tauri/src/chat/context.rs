@@ -29,8 +29,20 @@ pub fn session_context(conn: &Connection, session_id: &str, model_pk: Option<&st
     let (model_id, context_window, configured_max_output) = row?;
 
     let history = load_history(conn, session_id).ok()?;
-    let messages: Vec<ChatMessage> = history.into_iter().map(Into::into).collect();
-    let system = crate::chat::runner::system_prompt(work_dir);
+    let mut messages: Vec<ChatMessage> = history.into_iter().map(Into::into).collect();
+    let mut system = crate::chat::runner::system_prompt(work_dir);
+    // Samakan dengan runner: profil/memori + guidance selalu ikut di system prompt.
+    let (memory_block, _) = crate::memory::prompt_block(conn).unwrap_or_default();
+    system.push_str(&memory_block);
+    system.push_str(crate::memory::MEMORY_GUIDANCE);
+    // Sesi hasil compact menyimpan ringkasan sebagai pesan pertama; runner memindahkannya ke system.
+    let has_summary_head = crate::chat::store::session_has_compact_summary(conn, session_id).unwrap_or(false);
+    if has_summary_head {
+        if let Some(first) = messages.first() {
+            system.push_str(&first.content);
+            messages.remove(0);
+        }
+    }
     let tools = prompt_for_tools();
 
     let encoding = encoding_for_model(&model_id);
