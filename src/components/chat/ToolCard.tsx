@@ -107,10 +107,13 @@ export function ToolCard({ call, result, workDir }: Props) {
   const { icon, action, target } = summarize(call.toolName ?? "", args, workDir);
   const payload = result ? parseToolResult(result.content) : null;
   const data = payload?.data ?? null;
+  const name = call.toolName ?? "";
+  const isCommand = name === "run_command" || name === "start_process";
+  const isFetch = name === "fetch_url";
 
   // Ringkasan status di kanan.
   let statusText = "";
-  if (running) statusText = "berjalan\u2026";
+  if (running) statusText = isCommand ? "menjalankan..." : isFetch ? "mengambil..." : "berjalan...";
   else if (call.toolStatus === "cancelled") statusText = "dihentikan";
   else if (payload) {
     if (call.toolName === "run_command" && typeof data?.exitCode === "number") {
@@ -128,7 +131,11 @@ export function ToolCard({ call, result, workDir }: Props) {
     }
   }
 
-  const hasDetails = Boolean(result) && (payload!.output.length > 0 || Boolean(data?.diff));
+  const command = isCommand ? (str(args, "command") || target) : "";
+  // Untuk command/fetch, detail disembunyikan dari thread agar tidak memenuhi chat.
+  // Detail tetap tersedia di halaman Aktivitas.
+  const showDetails = !isCommand && !isFetch;
+  const hasDetails = showDetails && Boolean(result) && (payload!.output.length > 0 || Boolean(data?.diff));
   const diff = data && Array.isArray(data.diff) ? (data.diff as DiffLine[]) : null;
 
   return (
@@ -145,11 +152,16 @@ export function ToolCard({ call, result, workDir }: Props) {
           {running ? <CircleNotch size={15} className="spin" /> : icon}
         </span>
         <span className="tool-action">{action}</span>
-        {target && (
+        {isCommand ? (
+          <span className="tool-target tool-target-command mono" title={command}>
+            <span className="tool-prompt" aria-hidden="true">&gt;_</span>
+            <span className="truncate">{command}</span>
+          </span>
+        ) : target ? (
           <span className="tool-target mono" title={target}>
             {target}
           </span>
-        )}
+        ) : null}
         <span className="tool-status">
           {failed && <Warning size={13} className="text-err" />}
           {!running && !failed && payload?.ok && call.toolStatus === "ok" && <Check size={13} className="text-ok" />}
@@ -178,8 +190,11 @@ export function ToolCard({ call, result, workDir }: Props) {
         </div>
       )}
 
-      {/* Tanpa result tapi failed (mis. ditolak sebelum jalan): tetap bisa lihat alasan */}
-      {!result && call.toolStatus === "error" && (
+      {/* Tanpa result tapi failed (mis. ditolak sebelum jalan): tampilkan alasan singkat. */}
+      {!result && call.toolStatus === "error" && !showDetails && (
+        <p className="tool-meta">{payload?.output || "Tool tidak dijalankan."}</p>
+      )}
+      {!result && call.toolStatus === "error" && showDetails && (
         <pre className="tool-output mono selectable">{payload ? payload.output : "Tool tidak dijalankan."}</pre>
       )}
     </div>

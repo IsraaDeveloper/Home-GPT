@@ -8,7 +8,7 @@ import { CompactSummaryBlock } from "./CompactSummaryBlock";
 interface Props {
   message: ChatMessageDto;
   streaming: boolean;
-  /** Label langkah yang sedang berjalan (mis. "Menjalankan run_command...."). */
+  /** Label langkah yang sedang berjalan (mis. "Menjalankan run_command..."). */
   activeTool?: string | null;
   workDir: string | null;
   onRegenerate: () => void;
@@ -33,13 +33,15 @@ function plainText(message: ChatMessageDto): string {
 }
 
 /** Pisahkan bagian menjadi item render berurutan: teks (digabung per blok), reasoning, tool call (+hasil). */
+type ToolItem = { kind: "tool"; key: string; call: PartDto; result?: PartDto };
 type Item =
   | { kind: "text"; key: string; text: string }
   | { kind: "reasoning"; key: string; text: string }
-  | { kind: "tool"; key: string; call: PartDto; result?: PartDto };
+  | ToolItem
+  | { kind: "tools"; key: string; items: ToolItem[] };
 
 function groupParts(parts: PartDto[]): Item[] {
-  const items: Item[] = [];
+  const raw: Item[] = [];
   for (let i = 0; i < parts.length; i++) {
     const p = parts[i];
     if (p.kind === "reasoning") {
@@ -48,20 +50,31 @@ function groupParts(parts: PartDto[]): Item[] {
         i++;
         text += parts[i].content;
       }
-      if (text.trim()) items.push({ kind: "reasoning", key: p.id, text });
+      if (text.trim()) raw.push({ kind: "reasoning", key: p.id, text });
     } else if (p.kind === "text") {
       // Bagian teks yang berdekatan (dari langkah berbeda tanpa tool di antaranya) digabung.
-      const last = items[items.length - 1];
+      const last = raw[raw.length - 1];
       if (last && last.kind === "text") {
         last.text = last.text ? `${last.text}\n\n${p.content}` : p.content;
       } else if (p.content.length > 0 || p.toolStatus === "streaming") {
-        items.push({ kind: "text", key: p.id, text: p.content });
+        raw.push({ kind: "text", key: p.id, text: p.content });
       }
     } else if (p.kind === "tool_call") {
       const res = parts.slice(i + 1).find((q) => q.kind === "tool_result" && q.toolCallId === p.toolCallId);
-      items.push({ kind: "tool", key: p.id, call: p, result: res });
+      raw.push({ kind: "tool", key: p.id, call: p, result: res });
     }
     // tool_result tanpa tool_call pasangannya tidak ditampilkan terpisah
+  }
+  // Gabungkan tool-call berurutan jadi satu blok yang bisa dilipat.
+  const items: Item[] = [];
+  for (const it of raw) {
+    if (it.kind === "tool") {
+      const last = items[items.length - 1];
+      if (last && last.kind === "tools") last.items.push(it);
+      else items.push({ kind: "tools", key: it.key, items: [it] });
+    } else {
+      items.push(it);
+    }
   }
   return items;
 }
@@ -168,7 +181,7 @@ export function MessageItem({ message, streaming, activeTool, workDir, onRegener
           const running = streaming && item === lastItem;
           return (
             <details key={item.key} className="md-thinking" open={running || undefined}>
-              <summary>{running ? "Sedang berpikir...." : "Pikiran model"}</summary>
+              <summary>{running ? "Sedang berpikir..." : "Pikiran model"}</summary>
               <div className="md selectable">{item.text}</div>
             </details>
           );
@@ -182,14 +195,31 @@ export function MessageItem({ message, streaming, activeTool, workDir, onRegener
             </div>
           );
         }
-        return <ToolCard key={item.key} call={item.call} result={item.result} workDir={workDir} />;
+        if (item.kind === "tools") {
+          const running = streaming && item === lastItem && item.items.some((x) => !x.result || x.call.toolStatus === "running");
+          const doneCount = item.items.filter((x) => x.result).length;
+          const label = running
+            ? `Menjalankan tool... (${doneCount}/${item.items.length})`
+            : `Aktivitas tool (${item.items.length})`;
+          return (
+            <details key={item.key} className="md-thinking tool-group" open={running || undefined}>
+              <summary>{label}</summary>
+              <div className="tool-group-list">
+                {item.items.map((x) => (
+                  <ToolCard key={x.key} call={x.call} result={x.result} workDir={workDir} />
+                ))}
+              </div>
+            </details>
+          );
+        }
+        return null;
       })}
 
       {awaitingFirst && (
-        <p className="msg-waiting">{activeTool ? `Menjalankan ${activeTool}…` : "Menunggu jawaban...."}</p>
+        <p className="msg-waiting">{activeTool ? `Menjalankan ${activeTool}…` : "Menunggu jawaban..."}</p>
       )}
-      {!awaitingFirst && streaming && lastItem?.kind === "tool" && !lastItem.result && (
-        <p className="msg-waiting mono">{activeTool ? `Menjalankan ${activeTool}…` : "Memproses hasil tool...."}</p>
+      {!awaitingFirst && streaming && lastItem?.kind === "tools" && lastItem.items.some((x) => !x.result) && (
+        <p className="msg-waiting mono">{activeTool ? `Menjalankan ${activeTool}…` : "Memproses hasil tool..."}</p>
       )}
       {!streaming && items.length === 0 && <p className="msg-empty">Jawaban kosong.</p>}
 

@@ -327,3 +327,7 @@ textarea,
 .msg-feedback-input::placeholder {
   color: var(--text-3);
 }
+.tool-group { margin: 6px 0; }
+.tool-group-list { display: flex; flex-direction: column; gap: 4px; padding: 6px 0 2px; }
+.tool-target-command { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.tool-prompt { color: var(--text-3); flex: none; }

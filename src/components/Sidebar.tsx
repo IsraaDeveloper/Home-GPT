@@ -16,12 +16,13 @@ export function Sidebar() {
   const renameSession = useChat((s) => s.renameSession);
   const deleteSession = useChat((s) => s.deleteSession);
 
-  const [menuId, setMenuId] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ id: string; top: number; left: number } | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [toDelete, setToDelete] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const menuRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -30,23 +31,29 @@ export function Sidebar() {
   }, [sessions, query]);
 
   useEffect(() => {
-    if (!menuId) return;
+    if (!menu) return;
+    const listEl = listRef.current;
     const onDown = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuId(null);
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenu(null);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMenuId(null);
+      if (e.key === "Escape") setMenu(null);
     };
+    const onReposition = () => setMenu(null);
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
+    window.addEventListener("resize", onReposition);
+    listEl?.addEventListener("scroll", onReposition);
     return () => {
       document.removeEventListener("mousedown", onDown);
       document.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", onReposition);
+      listEl?.removeEventListener("scroll", onReposition);
     };
-  }, [menuId]);
+  }, [menu]);
 
   const startRename = (id: string, title: string) => {
-    setMenuId(null);
+    setMenu(null);
     setRenamingId(id);
     setDraft(title);
   };
@@ -87,7 +94,7 @@ export function Sidebar() {
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
         {sessions.length === 0 ? (
           <p className="px-1 pt-1 text-[13px] text-text-2">Belum ada percakapan.</p>
         ) : filtered.length === 0 ? (
@@ -140,50 +147,29 @@ export function Sidebar() {
                   )}
 
                   {renamingId !== s.id && (
-                    <div ref={menuId === s.id ? menuRef : undefined} className="absolute right-1 top-1/2 -translate-y-1/2">
+                    <div className="absolute right-1 top-1.5">
                       <button
                         type="button"
                         className="btn btn-ghost btn-icon h-6 w-6 text-text-3 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[open=true]:opacity-100"
-                        data-open={menuId === s.id}
+                        data-open={menu?.id === s.id}
                         onClick={(e) => {
                           e.stopPropagation();
-                          setMenuId(menuId === s.id ? null : s.id);
+                          if (menu?.id === s.id) {
+                            setMenu(null);
+                            return;
+                          }
+                          const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                          const menuW = 150;
+                          const left = Math.max(8, Math.min(r.right - menuW, window.innerWidth - menuW - 8));
+                          setMenu({ id: s.id, top: r.bottom + 4, left });
                         }}
                         title="Opsi percakapan"
                         aria-label={`Opsi untuk ${s.title}`}
                         aria-haspopup="menu"
-                        aria-expanded={menuId === s.id}
+                        aria-expanded={menu?.id === s.id}
                       >
                         <DotsThree size={16} weight="bold" />
                       </button>
-                      {menuId === s.id && (
-                        <div
-                          className="absolute right-0 top-[28px] z-30 w-[150px] rounded-md border border-line bg-surface-3 p-1 shadow-[var(--shadow-pop)]"
-                          role="menu"
-                        >
-                          <button
-                            type="button"
-                            role="menuitem"
-                            className="row-btn text-[13px]"
-                            onClick={() => startRename(s.id, s.title)}
-                          >
-                            <PencilSimple size={14} />
-                            Ubah judul
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            className="row-btn text-[13px] hover:text-err"
-                            onClick={() => {
-                              setMenuId(null);
-                              setToDelete(s.id);
-                            }}
-                          >
-                            <Trash size={14} />
-                            Hapus
-                          </button>
-                        </div>
-                      )}
                     </div>
                   )}
                 </li>
@@ -192,6 +178,41 @@ export function Sidebar() {
           </ul>
         )}
       </div>
+
+      {menu && (() => {
+        const s = sessions.find((x) => x.id === menu.id);
+        if (!s) return null;
+        return (
+          <div
+            ref={menuRef}
+            className="fixed z-50 w-[150px] rounded-md border border-line bg-surface-3 p-1 shadow-[var(--shadow-pop)]"
+            style={{ top: menu.top, left: menu.left }}
+            role="menu"
+          >
+            <button
+              type="button"
+              role="menuitem"
+              className="row-btn text-[13px]"
+              onClick={() => startRename(s.id, s.title)}
+            >
+              <PencilSimple size={14} />
+              Ubah judul
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="row-btn text-[13px] hover:text-err"
+              onClick={() => {
+                setMenu(null);
+                setToDelete(s.id);
+              }}
+            >
+              <Trash size={14} />
+              Hapus
+            </button>
+          </div>
+        );
+      })()}
 
       {target && (
         <ConfirmDialog
